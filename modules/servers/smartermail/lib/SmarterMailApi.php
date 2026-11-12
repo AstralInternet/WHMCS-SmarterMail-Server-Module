@@ -153,6 +153,12 @@ class SmarterMailApi
      */
     private array $aliasListCache = [];
 
+    /**
+     * @var array Cache de la sonde de contexte domaine, par token (clé = md5).
+     *            Un seul appel de vérification par token et par requête PHP.
+     */
+    private array $domainScopeCache = [];
+
 
     // ─────────────────────────────────────────────────────────────────────────
     // Constructeur et factory
@@ -790,6 +796,10 @@ class SmarterMailApi
                     'token'      => $resp['data']['accessToken'],
                     'formatUsed' => $formatLabel . ' (' . $usernameToTry . ')',
                     'attemptLog' => $attemptLog,
+                    // Nature du compte / état du flux d'authentification : seul
+                    // moyen de distinguer un token pleinement authentifié d'un
+                    // token d'étape (2FA, changement de mot de passe imposé…).
+                    'authDiag'   => self::describeAuthResponse($resp['data']),
                 ];
             }
         }
@@ -798,7 +808,65 @@ class SmarterMailApi
             'token'      => null,
             'formatUsed' => '',
             'attemptLog' => $attemptLog,
+            'authDiag'   => [],
         ];
+    }
+
+    /**
+     * Résume une réponse `authenticate-user` pour le JOURNAL, sans rien divulguer.
+     *
+     * POURQUOI « tout sauf les secrets » plutôt qu'une liste de champs connus :
+     * SmarterMail refuse certains tokens avec « 403 — AuthStep not allowed for
+     * this endpoint », un message ABSENT de sa documentation publique. On ne sait
+     * donc pas d'avance quel champ porte l'information (2FA en attente ?
+     * changement de mot de passe imposé ? compte sans contexte de domaine ?).
+     * Plutôt que de deviner — et de rater le champ utile — on remonte TOUS les
+     * champs scalaires et on retire explicitement ce qui est sensible.
+     *
+     * Ne sont JAMAIS journalisés : tokens, mots de passe, clés, secrets — filtrés
+     * par motif sur le NOM du champ, donc un champ sensible ajouté par une future
+     * version de SmarterMail est exclu d'office (liste noire par motif, pas par
+     * énumération exacte).
+     *
+     * @param  mixed $data Corps décodé de la réponse `authenticate-user`
+     * @return array<string,scalar> Champs scalaires sûrs, prêts à journaliser
+     */
+    private static function describeAuthResponse($data): array
+    {
+        if (!is_array($data)) {
+            return [];
+        }
+
+        $safe = [];
+        foreach ($data as $key => $value) {
+            // Un champ non scalaire (objet/tableau) peut contenir n'importe quoi :
+            // on l'écarte, en gardant la trace de sa présence.
+            if (!is_scalar($value) && $value !== null) {
+                $safe[$key] = '(' . gettype($value) . ')';
+                continue;
+            }
+
+            // Filtrage par MOTIF sur le nom : couvre accessToken, refreshToken,
+            // impersonateAccessToken, password, apiKey, secret, totp…
+            //
+            // Restreint aux CHAÎNES : un secret est toujours une chaîne, alors
+            // qu'un booléen ou un entier ne divulgue rien. Sans cette nuance, le
+            // champ le plus utile du diagnostic — `requiresPasswordChange`, qui
+            // contient « password » — serait masqué en « (présent, 1 car.) » et
+            // on perdrait précisément l'information cherchée. (Cas constaté par
+            // tools/test_domain_scope.php avant même la première mise en ligne.)
+            if (is_string($value)
+                && preg_match('/token|password|secret|key|totp|otp|pin|hash|salt|credential/i', (string) $key)) {
+                $safe[$key] = $value === ''
+                    ? '(vide)'
+                    : '(présent, ' . strlen($value) . ' car.)';
+                continue;
+            }
+
+            $safe[$key] = $value === null ? '(null)' : $value;
+        }
+
+        return $safe;
     }
 
 
@@ -1166,6 +1234,89 @@ class SmarterMailApi
     {
         $resp = $this->get('api/v1/settings/domain/data', $daToken);
         return $resp['success'] ? ($resp['data']['domainData'] ?? []) : [];
+    }
+
+    /**
+     * Vérifie qu'un token est RÉELLEMENT UTILISABLE, et sur quel domaine.
+     *
+     * POURQUOI : `authenticate-user` renvoie un `accessToken` dans des cas où ce
+     * token ne permet RIEN. Le module le prenait pour un token de travail, puis
+     * chaque appel échouait et les getters renvoyaient [] : espace client VIDE,
+     * sans la moindre erreur (aucune boîte affichée).
+     *
+     * Deux familles de tokens inutilisables, CONSTATÉES EN PRODUCTION :
+     *
+     *   1. JETON D'ÉTAPE (« AuthStep »). SmarterMail gère l'authentification
+     *      comme une machine à états. Si le compte doit d'abord faire quelque
+     *      chose — renouveler un mot de passe qui ne respecte plus la politique
+     *      du serveur, compléter une double authentification — le token délivré
+     *      ne sert QU'À cette étape. Tout autre endpoint répond
+     *      « 403 — AuthStep not allowed for this endpoint ».
+     *      ⚠ Cas réel (ticket virtu-ose.ca) : mot de passe jugé trop faible par
+     *      SmarterMail ⇒ changement imposé ⇒ module totalement bloqué. Message
+     *      absent de la documentation publique de SmarterMail.
+     *
+     *   2. TOKEN D'UN AUTRE DOMAINE, possible via le repli « username seul » de
+     *      loginDomainAdminDirectFull() → ok = true mais domain ≠ attendu.
+     *      Accepter ce token afficherait les boîtes d'un AUTRE client.
+     *
+     * Prudence volontaire : si l'appel RÉUSSIT sans qu'on sache lire le nom du
+     * domaine, on considère le token valide (ok = true, domain = null) — on ne
+     * rejette que sur preuve positive d'échec.
+     *
+     * @param  string $token Token à sonder
+     * @return array  ['ok'=>bool, 'domain'=>?string, 'code'=>int, 'error'=>?string]
+     */
+    public function domainScopeOf(string $token): array
+    {
+        $cacheKey = md5($token);
+        if (isset($this->domainScopeCache[$cacheKey])) {
+            return $this->domainScopeCache[$cacheKey];
+        }
+
+        $resp = $this->get('api/v1/settings/domain/data', $token);
+        $ok   = (bool) ($resp['success'] ?? false);
+
+        $name = null;
+        if ($ok) {
+            $data = (array) ($resp['data']['domainData'] ?? []);
+            foreach (['name', 'domain', 'domainName'] as $key) {
+                if (!empty($data[$key]) && is_string($data[$key])) {
+                    $name = strtolower(trim($data[$key]));
+                    break;
+                }
+            }
+        }
+
+        return $this->domainScopeCache[$cacheKey] = [
+            'ok'       => $ok,
+            'domain'   => $name,
+            'code'     => $resp['code'] ?? 0,
+            'error'    => $resp['error'] ?? null,
+            // Distingue « compte à débloquer dans SmarterMail » (actionnable,
+            // permanent) de « panne / droits manquants » (générique).
+            'authStep' => self::isAuthStepRefusal($resp['code'] ?? 0, (string) ($resp['error'] ?? '')),
+        ];
+    }
+
+    /**
+     * Reconnaît un refus de type « jeton d'étape » (machine à états d'auth).
+     *
+     * Signature observée en production : HTTP 403 +
+     * « AuthStep not allowed for this endpoint ».
+     *
+     * La détection porte sur « authstep », insensible à la casse et aux espaces,
+     * afin de résister aux reformulations entre builds SmarterMail. On exige
+     * AUSSI le 403 : c'est ce qui sépare ce cas d'un simple manque de droits.
+     *
+     * @param  int    $code  Code HTTP de la réponse
+     * @param  string $error Message d'erreur renvoyé par l'API
+     * @return bool          true si le compte doit être débloqué côté SmarterMail
+     */
+    public static function isAuthStepRefusal(int $code, string $error): bool
+    {
+        return $code === 403
+            && str_contains(strtolower(str_replace(' ', '', $error)), 'authstep');
     }
 
     /**
@@ -1730,6 +1881,14 @@ class SmarterMailApi
         ], $daToken);
 
         if (!$resp['success']) {
+            // Ne JAMAIS échouer en silence : une liste vide est indistinguable
+            // d'un domaine sans aucune boîte. On trace la cause pour l'admin.
+            if (function_exists('logActivity')) {
+                logActivity('SmarterMail [getUsers] Liste des comptes indisponible'
+                    . ' | HTTP ' . ($resp['code'] ?? 0)
+                    . ' | erreur: ' . ($resp['error'] ?? 'inconnue'));
+            }
+
             return [];
         }
 

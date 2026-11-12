@@ -449,6 +449,12 @@ $_lang = [
     // Utilisé en conjonction avec une erreur précise : ex. err_api_http . err_contact_admin
     'err_contact_admin'        => ' Veuillez contacter votre administrateur ou ouvrir un ticket de support.',
     'err_connection_prefix'    => 'Erreur de connexion : %s',
+    // Le serveur de courriel exige une action sur le compte (mot de passe à
+    // renouveler selon sa politique, double authentification à compléter…) :
+    // il délivre alors un jeton d'ÉTAPE, refusé sur toutes les opérations.
+    // Surtout NE PAS dire « réessayez plus tard » : attendre ne règle rien,
+    // seule une intervention règle le problème — il faut un ticket.
+    'err_auth_step_required'   => 'L\'accès à la gestion de votre service courriel est bloqué par une vérification de sécurité du serveur de courriel. Veuillez ouvrir un ticket de support : une intervention est nécessaire.',
 
     // ── Domaines / provisionnement ────────────────────────────────────────────
     'err_domain_not_ready'     => 'Ce service courriel n\'est pas encore activé. Veuillez ouvrir un ticket de support.',

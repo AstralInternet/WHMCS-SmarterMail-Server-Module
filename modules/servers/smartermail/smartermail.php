@@ -138,7 +138,7 @@ function smartermail_MetaData(): array
         // Version du module — incrémenter à chaque déploiement en production
         // Format : MAJEUR.MINEUR.CORRECTIF  (ex: 1.0.1 pour un correctif, 1.1.0 pour une nouveauté)
         // Voir CHANGELOG.md à la racine du dépôt pour l'historique détaillé.
-        'MODVersion' => '1.27.9',
+        'MODVersion' => '1.27.10',
 
         // Version de l'API WHMCS utilisée (1.1 = compatibilité large)
         'APIVersion' => '1.1',
@@ -1128,7 +1128,14 @@ function _sm_initDomainAdmin(array $params): array
     //   2. Évite d'accéder silencieusement au mauvais domaine via le SA.
     //   3. Détecte immédiatement une désynchronisation de credentials.
     //
-    // Si les credentials sont vides (service jamais provisionné) :
+    // ATTENTION : une authentification réussie ne suffit PAS. Un compte
+    // SysAdmin (« Primary Administrator ») s'authentifie parfaitement mais son
+    // token est refusé sur les endpoints de domaine (403 « AuthStep not allowed
+    // for this endpoint »), ce qui produisait un espace client VIDE sans erreur.
+    // On sonde donc le contexte du token avant de l'accepter.
+    //
+    // Si les credentials sont vides (service jamais provisionné) OU sans
+    // contexte de domaine exploitable :
     //   Fallback vers l'impersonification SA.
     //
     if ($daUser !== '' && $daPass !== '') {
@@ -1136,25 +1143,75 @@ function _sm_initDomainAdmin(array $params): array
         $directResult = $api->loginDomainAdminDirectFull($daUser, $daPass, $domain);
 
         if ($directResult['token']) {
-            return ['api' => $api, 'token' => $directResult['token'], 'saToken' => $saToken];
+            // L'authentification seule ne prouve RIEN : SmarterMail délivre un
+            // accessToken même quand ce token ne permet AUCUNE opération (jeton
+            // d'étape : mot de passe à renouveler, 2FA à compléter). Comme les
+            // getters renvoient [] sur échec, l'espace client s'affichait VIDE,
+            // sans erreur. On sonde donc le token avant de l'accepter.
+            $scope = $api->domainScopeOf($directResult['token']);
+            $scopeOk = $scope['ok']
+                && ($scope['domain'] === null || $scope['domain'] === strtolower(trim($domain)));
+
+            if ($scopeOk) {
+                return ['api' => $api, 'token' => $directResult['token'], 'saToken' => $saToken];
+            }
+
+            // Journal ADMIN : la réponse d'authentification complète (sans aucun
+            // secret) est le seul moyen de trancher entre les causes possibles.
+            logActivity('SmarterMail [initDA] Jeton inutilisable pour ' . $domain
+                . ' | user=' . $daUser
+                . ' | sonde: HTTP ' . ($scope['code'] ?? '?')
+                . ' — ' . ($scope['error'] ?? 'ok')
+                . ' | domaine du jeton: ' . ($scope['domain'] ?? 'inconnu')
+                . ' | réponse auth: ' . json_encode(
+                    $directResult['authDiag'] ?? [],
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+                ));
+
+            // ── Jeton d'ÉTAPE : le compte est à débloquer DANS SmarterMail ──
+            // Inutile de tenter l'impersonification : le problème n'est pas le
+            // domaine, c'est le COMPTE. Et surtout, ne jamais répondre
+            // « temporairement indisponible / réessayez plus tard » — attendre
+            // ne règle rien et le client n'ouvre alors aucun ticket.
+            if (!empty($scope['authStep'])) {
+                logActivity('SmarterMail [initDA] ⚠ ACTION REQUISE sur le compte « ' . $daUser
+                    . '@' . $domain . ' » dans SmarterMail : le serveur impose une étape avant'
+                    . ' tout accès API (mot de passe ne respectant plus la politique de mots de'
+                    . ' passe, ou double authentification à compléter). Corriger le mot de passe'
+                    . ' dans SmarterMail PUIS le refléter dans le service WHMCS.');
+
+                return [
+                    'error'  => (_sm_lang($params)['err_auth_step_required']
+                        ?? 'L\'accès à la gestion de votre service courriel est bloqué par une vérification de sécurité du serveur de courriel. Veuillez ouvrir un ticket de support : une intervention est nécessaire.'),
+                    'domain' => $domain,
+                ];
+            }
+
+            // Autre cause (jeton d'un autre domaine, droits manquants) : plutôt
+            // que d'afficher un espace client vide, on bascule sur
+            // l'impersonification SA (plus bas), qui fournit un vrai token de domaine.
+            logActivity('SmarterMail [initDA] → bascule sur l\'impersonification SA pour ' . $domain
+                . '. Vérifiez que le service WHMCS utilise bien l\'ADMINISTRATEUR DU DOMAINE.');
+        } else {
+            // Échec : les credentials WHMCS ne correspondent pas à SmarterMail.
+            logActivity('SmarterMail [initDA] Credentials DA invalides pour '
+                . $domain . ' | user=' . $daUser
+                . ' | attempts=' . json_encode($directResult['attemptLog']));
+
+            return [
+                // Clé err_domain_not_ready : service commandé mais domaine pas encore créé
+                // dans SmarterMail (credentials WHMCS invalides → domaine non prêt).
+                'error'          => (_sm_lang($params)['err_domain_not_ready'] ?? 'Ce service courriel n\'est pas encore activé. Veuillez ouvrir un ticket de support.'),
+                'domainNotReady' => true,
+                'domain'         => $domain,
+            ];
         }
-
-        // Échec : les credentials WHMCS ne correspondent pas à SmarterMail.
-        // On ne fait PAS de fallback SA — refuser l'accès est plus sécuritaire.
-        logActivity('SmarterMail [initDA] Credentials DA invalides pour '
-            . $domain . ' | user=' . $daUser
-            . ' | attempts=' . json_encode($directResult['attemptLog']));
-
-        return [
-            // Clé err_domain_not_ready : service commandé mais domaine pas encore créé
-            // dans SmarterMail (credentials WHMCS invalides → domaine non prêt).
-            'error'          => (_sm_lang($params)['err_domain_not_ready'] ?? 'Ce service courriel n\'est pas encore activé. Veuillez ouvrir un ticket de support.'),
-            'domainNotReady' => true,
-            'domain'         => $domain,
-        ];
     }
 
-    // ─ Pas de credentials stockés : fallback impersonification SA ─────────
+    // ─ Repli impersonification SA ─────────────────────────────────────────
+    // Atteint dans DEUX cas : aucun credential stocké (service jamais
+    // provisionné) OU credentials valides mais sans contexte de domaine
+    // exploitable (SysAdmin, ou token d'un autre domaine) — cf. sonde ci-dessus.
     $daResult = $api->loginDomainAdminFull($saToken, $domain);
 
     if (!$daResult['token']) {
@@ -1177,7 +1234,18 @@ function _sm_initDomainAdmin(array $params): array
         // Les détails techniques sont journalisés pour l'admin via logActivity().
         // Le message affiché au client reste générique et non technique.
         $l = _sm_lang($params);
+
+        // Le compte SA du SERVEUR est lui aussi soumis à la machine à états
+        // d'authentification : si son mot de passe ne respecte plus la politique
+        // du serveur, SmarterMail délivre un jeton d'étape et TOUS les domaines
+        // tombent d'un coup. Sans ce test, le symptôme serait « panne serveur ».
+        $saAuthStep = SmarterMailApi::isAuthStepRefusal($code, $apiError);
+
         $hint = match (true) {
+            $saAuthStep   => 'ACTION REQUISE sur le compte SysAdmin configuré dans le serveur WHMCS :'
+                             . ' SmarterMail impose une étape avant tout accès API (mot de passe ne'
+                             . ' respectant plus la politique de mots de passe, ou double'
+                             . ' authentification). TOUS les domaines de ce serveur sont affectés.',
             $code === 401 => 'Jeton SA invalide ou expiré.',
             $code === 403 => 'Le compte SA n\'a pas les droits d\'impersonification.',
             $code === 0   => 'Serveur SmarterMail injoignable (erreur réseau/DNS/SSL).',
@@ -1190,7 +1258,13 @@ function _sm_initDomainAdmin(array $params): array
 
         // Message client générique — pas de détails techniques, pas de mention
         // d'identifiants, de serveur ou de codes HTTP. Le client est guidé
-        // vers le support technique si le problème persiste.
+        // vers le support technique. Un jeton d'étape n'étant PAS temporaire,
+        // on évite le « réessayez plus tard » qui dissuaderait d'ouvrir un ticket.
+        if ($saAuthStep) {
+            return ['error' => $l['err_auth_step_required']
+                ?? 'L\'accès à la gestion de votre service courriel est bloqué par une vérification de sécurité du serveur de courriel. Veuillez ouvrir un ticket de support : une intervention est nécessaire.'];
+        }
+
         return ['error' => $l['err_server_connect'] ?? 'Le service courriel est temporairement indisponible.'];
     }
 

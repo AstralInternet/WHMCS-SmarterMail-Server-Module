@@ -10,6 +10,85 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [1.27.10] - 2026-11-12
+
+### Corrigé — jeton d'étape SmarterMail : espace client vide, puis message trompeur
+
+Ticket `virtu-ose.ca` : le service WHMCS contenait les bons identifiants, aucune erreur
+n'était affichée, mais **aucune boîte courriel** n'apparaissait — alors qu'elles existaient
+bien dans SmarterMail.
+
+**Cause racine** (confirmée en production) : le mot de passe du compte ne respectait plus la
+**politique de mots de passe** de SmarterMail. Le serveur imposait donc un changement de mot
+de passe, et traitait le compte comme bloqué à une étape d'authentification. Remplacer le mot
+de passe a tout réglé.
+
+Le mécanisme, qui n'est **pas documenté publiquement** par SmarterMail :
+
+1. `POST …/auth/authenticate-user` **réussit** et renvoie un `accessToken` — mais ce jeton
+   n'est valable que pour **l'étape en cours** (changer le mot de passe, compléter une 2FA).
+2. Tout autre endpoint le refuse : `403 — AuthStep not allowed for this endpoint`.
+3. `getUsers()` traduisait l'échec en `return []`. Résultat : **liste vide, zéro erreur,
+   zéro trace** — le symptôme le plus coûteux à diagnostiquer.
+
+> Conséquence importante : une authentification réussie ne prouve **rien** sur l'utilisabilité
+> du jeton. Le module faisait cette hypothèse partout.
+
+- **Sonde de jeton** (`SmarterMailApi::domainScopeOf()`) : après une connexion directe
+  réussie, un `GET …/settings/domain/data` vérifie que le jeton permet réellement d'agir,
+  **et sur quel domaine**. Attrape le jeton d'étape ci-dessus **et** un second piège : un
+  jeton appartenant à un **autre** domaine (possible via le repli « username seul » de
+  `loginDomainAdminDirectFull()`), qui afficherait les boîtes d'un autre client. Résultat mis
+  en cache par jeton — un seul appel supplémentaire par requête.
+- **Prudence volontaire** : si l'appel réussit sans qu'on sache lire le nom du domaine, le
+  jeton est accepté (`ok = true`, `domain = null`). On ne rejette que sur **preuve positive
+  d'échec** — aucun service fonctionnel ne peut être cassé par la sonde.
+- **Message actionnable au lieu d'un mensonge.** Un jeton d'étape n'a rien de temporaire :
+  répondre « temporairement indisponible, réessayez plus tard » poussait le client à
+  **attendre** au lieu d'ouvrir un ticket — la panne restait donc invisible. Nouvelle clé
+  `err_auth_step_required` (FR + EN), et le journal admin nomme directement le geste à faire :
+  corriger le mot de passe dans SmarterMail, puis le refléter dans le service WHMCS.
+- **Le compte SysAdmin du serveur est couvert aussi** : s'il tombe sous le même blocage, c'est
+  **tous** les domaines du serveur qui s'arrêtent d'un coup. Le journal le dit explicitement
+  au lieu de laisser croire à une panne réseau.
+- **Repli automatique** conservé pour les autres causes (jeton d'un autre domaine, droits
+  manquants) : bascule sur l'**impersonification SA**, qui fournit un vrai jeton de domaine.
+  L'échec d'authentification (mauvais mot de passe) conserve son comportement : `err_domain_not_ready`.
+
+### Ajouté — diagnostic de la réponse d'authentification, sans divulgation
+
+`loginDomainAdminDirectFull()` jetait toute la réponse d'`authenticate-user` sauf le jeton.
+Elle est désormais résumée dans le journal admin — ce qui aurait identifié ce ticket
+immédiatement.
+
+Le message `AuthStep` étant absent de la documentation SmarterMail, on ne peut pas savoir
+d'avance quel champ porte l'information. La méthode remonte donc **tous** les champs scalaires
+et retire les secrets par **motif sur le nom** (`token`, `password`, `secret`, `key`, `totp`…),
+si bien qu'un champ sensible introduit par une future version est exclu d'office.
+
+> Le masquage ne s'applique qu'aux **chaînes** : un booléen ne peut pas être un secret. Sans
+> cette nuance, `requiresPasswordChange` — le champ le plus utile, qui contient « password » —
+> était masqué en « (présent, 1 car.) », supprimant précisément l'information cherchée. Défaut
+> attrapé par le banc d'essai avant toute mise en ligne.
+
+### Corrigé — `getUsers()` n'échoue plus en silence
+
+Une liste vide était indistinguable d'un domaine sans aucune boîte. En cas d'échec API, le
+code HTTP et le message d'erreur sont désormais journalisés avant le `return []`. Cette classe
+entière de bug — « rien ne s'affiche, rien n'est tracé » — devient diagnosticable au premier
+coup d'œil dans le journal d'activité.
+
+### Ajouté — `tools/test_domain_scope.php` (54 assertions)
+
+Garde-fou sur les **deux risques opposés** de ce correctif, avec le vrai code de production
+(seul le transport HTTP est simulé) : trop laxiste → on affiche le vide, ou les boîtes d'un
+**autre** client ; trop strict → on casse des services qui fonctionnaient. Couvre le cas
+nominal, le jeton d'étape, le détecteur `isAuthStepRefusal()` (reformulations entre builds
+reconnues, `NO_PERMISSIONS` et autres codes écartés), la non-divulgation du résumé
+d'authentification, le jeton d'un autre domaine, les cinq formes de réponse au nom de domaine
+illisible (toutes **acceptées**), les clés `name`/`domain`/`domainName`, les pannes réseau,
+l'endpoint sondé et le cloisonnement du cache par jeton.
+
 ## [1.27.9] - 2026-10-22
 
 ### Corrigé — impersonification SA→DA : route héritée remplacée par une cascade

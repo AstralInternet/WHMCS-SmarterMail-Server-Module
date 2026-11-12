@@ -448,6 +448,11 @@ $_lang = [
     // Used alongside a specific error: e.g. err_api_http . err_contact_admin
     'err_contact_admin'        => ' Please contact your administrator or open a support ticket.',
     'err_connection_prefix'    => 'Connection error: %s',
+    // The mail server requires an action on the account (password renewal under
+    // its policy, two-factor authentication to complete…): it then issues a
+    // STEP token, which is rejected on every operation. Do NOT say "try again
+    // later": waiting fixes nothing, only an intervention does — hence a ticket.
+    'err_auth_step_required'   => 'Access to your email service management is blocked by a mail server security check. Please open a support ticket: an intervention is required.',
 
     // ── Domains / provisioning ────────────────────────────────────────────────
     'err_domain_not_ready'     => 'This email service is not yet activated. Please open a support ticket.',
