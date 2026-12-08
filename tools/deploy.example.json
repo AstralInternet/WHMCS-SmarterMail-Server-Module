@@ -23,8 +23,11 @@
         "",
         "git.branches : canal -> branche autorisée (\"\" = pas de contrôle).",
         "git.require_clean : refuse de publier avec des modifications non commitées.",
-        "git.require_tag : refuse de publier si le commit ne porte pas le tag v<version>.",
-        "git.require_pushed : refuse de publier un commit absent de <remote>/<branche>, ou un tag absent de <remote>.",
+        "git.auto_tag : après une construction réussie, crée le tag annoté v<version> sur le commit construit (défaut true). Le script ne commite jamais : il publie ce qui est commité.",
+        "git.auto_push : pousse branche + tag ensemble (git push --atomic) avant tout téléversement (défaut true). Si le push échoue, ou à false : PAUSE, le temps de pousser à la main (Entrée = revérifier).",
+        "git.require_tag : sans auto_tag, refuse de publier si le commit ne porte pas le tag v<version>.",
+        "git.require_pushed : sans auto_push, attend (pause) que commit et tag soient sur <remote> avant de téléverser. Les deux à false avec auto_* à false : traçabilité abandonnée.",
+        "Toujours refusé : un tag v<version> déjà posé sur un AUTRE commit (ici ou sur <remote>) — augmenter MODVersion.",
         "",
         "verify_ssh : FACULTATIF. Sur un poste qui détient la clé SSH du compte d'hébergement, forge un grant sur l'hôte et télécharge l'archive par le CDN. host vide = étape sautée."
     ],
@@ -68,6 +71,8 @@
             "current": ""
         },
         "require_clean": true,
+        "auto_tag": true,
+        "auto_push": true,
         "require_tag": true,
         "require_pushed": true
     },

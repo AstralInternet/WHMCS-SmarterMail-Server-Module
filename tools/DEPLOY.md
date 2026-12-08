@@ -1,7 +1,7 @@
 # Publication du module SmarterMail — `tools/deploy.bat`
 
-Une commande : encoder, prouver que l'archive se charge, téléverser par FTPS,
-déclarer la version.
+Une commande : encoder, prouver que l'archive se charge, taguer et pousser
+`v<version>`, téléverser par FTPS, déclarer la version.
 
 ```
 tools\deploy.bat --init               une fois : sel + mot de passe du compte FTP
@@ -13,8 +13,7 @@ tools\deploy.bat dev                  publie le canal dev
 tools\deploy.bat stable --force       autorise l'écrasement d'une archive déjà en ligne
 ```
 
-Codes de sortie : `0` publié · `1` refus ou échec · `2` téléversé mais release
-non déclarée (secret API absent).
+Codes de sortie : `0` publié · `1` refus ou échec.
 
 ---
 
@@ -23,10 +22,15 @@ non déclarée (secret API absent).
 ```
 secret ──PBKDF2──► mot de passe FTP ──► connexion FTPS testée EN PREMIER
                                          (une faute de frappe coûte 1 s, pas un encodage)
+contrôles git ───► branche du canal, dépôt propre, tag v<version> libre, GitHub
+API Admin ───────► ASTRAL_API_SECRET présent, signature acceptée (GET, lecture)
+archive déjà en ligne ? ──► refus immédiat, avant tout encodage
 build\package.ps1 ──► dist\smartermail-<version>-php81.zip
        │               liste blanche, lint, fuites, encodage ionCube en BUNDLE
        │               8.1 + 8.2, version lisible, puis l'archive extraite est
        │               CHARGÉE sous chaque PHP + Loader configuré
+       ├──► git tag -a v<version>  +  git push --atomic <branche> v<version>
+       │               push impossible : PAUSE, le temps de pousser à la main
        ├──► FTPS ─────► <compte FTP>/<canal>/<archive>.part
        │               relue, sha256 comparé, puis renommée à son vrai nom
        ├──► POST /api/v1/admin/releases     la version devient officielle (HMAC)
@@ -135,10 +139,13 @@ Jamais sur disque. Dans la session, avant de publier :
 $env:ASTRAL_API_SECRET = '<secret HMAC>'
 ```
 
-Sans lui, l'archive est téléversée mais la version n'est pas déclarée — donc
-invisible des modules installés. Le script le dit et sort en code `2`. La
-signature est calculée par `deploy.ps1` lui-même (même chaîne que
-`VerifyHmacSignature` : horodatage, méthode, chemin, sha256 du corps).
+Sans lui, la publication est refusée **avant** de construire, taguer, pousser
+ou téléverser : une version taguée et en ligne mais non déclarée serait
+invisible des modules installés. Le script vérifie aussi, en lecture seule
+(`GET /api/v1/admin/releases`), que la signature est acceptée : un `401`/`403`
+arrête tout au même endroit. La signature est calculée par `deploy.ps1`
+lui-même (même chaîne que `VerifyHmacSignature` : horodatage, méthode, chemin,
+sha256 du corps).
 
 ---
 
@@ -149,8 +156,10 @@ signature est calculée par `deploy.ps1` lui-même (même chaîne que
 | Archive `-SOURCE` | elle contient le code en clair |
 | Canal publié depuis la mauvaise branche | `stable` ← `release/prod`, `dev` ← `release/dev` |
 | Dépôt sale | un artefact publié depuis du non-commité est introuvable ensuite |
-| Commit sans tag `v<version>` | voir ci-dessous |
-| Commit ou tag non poussé | la traçabilité ne doit pas dépendre du disque de ce poste |
+| Tag `v<version>` déjà posé sur un **autre** commit (ici ou sur GitHub) | cette version existe déjà : augmenter `MODVersion` |
+| Branche distante en avance (commits absents du poste) | le push serait refusé ; `git pull` d'abord — vérifié avant de construire |
+| Téléversement avant que commit **et** tag soient sur GitHub | la traçabilité ne doit pas dépendre du disque de ce poste |
+| `ASTRAL_API_SECRET` absent, ou signature refusée | la version serait en ligne mais jamais déclarée |
 | Archive qui ne se charge pas sous un Loader configuré | elle casserait chez le client |
 | Archive du même nom déjà en ligne | un artefact publié ne doit pas changer sous les clients qui l'ont déjà (`--force` pour outrepasser) |
 | Relecture FTPS différente de l'original | la copie distante est supprimée ; une archive tronquée n'est jamais renommée à son nom officiel |
@@ -164,8 +173,44 @@ fenêtre de mises à jour s'est arrêtée avant une version donnée a droit à l
 Sans tag, `release/prod` aura avancé et plus personne ne saura quelle source a
 produit cet artefact.
 
-`git.require_tag: false` / `git.require_pushed: false` désactivent ces
-contrôles, au prix de cette traçabilité.
+### Tag et push : automatiques
+
+Le script **ne commite rien** : il publie ce qui est commité. Le reste, il le
+fait lui-même, dans cet ordre :
+
+1. **Avant de construire**, il vérifie que `v<version>` n'existe nulle part sur
+   un autre commit, et que la branche distante n'a pas de commits absents du
+   poste (sinon le push échouerait après l'encodage).
+2. **Après une construction réussie**, il crée le tag annoté
+   `v<version>` (« SmarterMail <version> ») sur le commit construit. Une
+   construction qui échoue ne laisse donc aucun tag d'une version jamais publiée.
+3. Il pousse **branche et tag ensemble** (`git push --atomic`) : jamais l'un
+   sans l'autre.
+4. **Il ne téléverse rien** tant que commit et tag ne sont pas vus sur GitHub.
+
+Si le push échoue (identifiants, branche protégée, réseau), le script **fait une
+pause** et affiche la commande à lancer dans un autre terminal :
+
+```
+  En attente du push — manque sur origin : release/prod, v1.28.0
+    git push origin release/prod v1.28.0
+  Entrée : vérifier de nouveau  ·  A : abandonner
+```
+
+Entrée revérifie GitHub et reprend la publication ; `A` abandonne sans rien
+téléverser. Un commit fait pendant la pause est détecté : l'archive construite
+ne lui correspondrait plus, le script s'arrête. Sans console (entrée
+redirigée), il s'arrête au lieu d'attendre. Dans tous les cas, **relancer
+reprend** : un tag local déjà posé sur ce commit est réutilisé, et un tag poussé
+depuis un autre poste est récupéré plutôt que recréé.
+
+`--dry-run` annonce le tag et le push qu'il ferait, sans les faire.
+
+| Clé (`git`) | Défaut | Effet |
+|---|---|---|
+| `auto_tag` | `true` | crée `v<version>` après la construction. `false` : le tag doit exister (`require_tag`) |
+| `auto_push` | `true` | pousse branche + tag. `false` : la pause attend un push manuel |
+| `require_tag` / `require_pushed` | `true` | à `false` **avec** `auto_*` à `false` : contrôles désactivés, au prix de la traçabilité |
 
 ---
 
@@ -185,13 +230,11 @@ versions restent en place** : c'est ce qui donne un sens à la fenêtre.
 ## Première publication, dans cet ordre
 
 ```powershell
-# les modifications de tools\ et build\ commitées, release/prod à jour et poussée
+# release/prod contient ce qu'il faut publier, tout est commité
 git checkout release/prod
-git tag -a v1.28.0 -m "SmarterMail 1.28.0"
-git push origin release/prod v1.28.0
-tools\deploy.bat stable --dry-run      # tout valider, connexion FTPS comprise
 $env:ASTRAL_API_SECRET = '<secret>'
-tools\deploy.bat stable
+tools\deploy.bat stable --dry-run      # tout valider : FTPS, API, git, encodage
+tools\deploy.bat stable                # tag + push + téléversement + déclaration
 tools\deploy.bat --check               # confirme ce qui est en ligne
 ```
 
@@ -209,7 +252,19 @@ le certificat du serveur FTP (`web17.astralinternet.com`).
 `ftp.remote_path` (`--check` montre ce que voit le compte).
 
 **`401` à la déclaration de la release** — secret, `key_id`, horloge (fenêtre
-±300 s) ou IP hors allowlist de la clé API.
+±300 s) ou IP hors allowlist de la clé API. Normalement attrapé avant de
+construire (GET de contrôle) ; si le POST seul échoue, l'archive est en ligne
+mais non déclarée : corriger, puis `tools\deploy.bat stable --force` (tag et
+push déjà faits, la relance les reconnaît).
+
+**« Le tag v… existe déjà … sur ce poste »** — reste d'un essai abandonné avant
+le push, sur un commit depuis modifié. Jamais publié : `git tag -d v<version>`.
+Sinon, augmenter `MODVersion`.
+
+**Le push échoue à chaque fois** — vérifier que `git push` fonctionne dans un
+terminal (le gestionnaire d'identifiants de Windows peut demander de se
+reconnecter à GitHub) ; le script, lui, ne pose jamais de question de mot de
+passe dans sa console.
 
 **Le CDN répond `404` avec un grant valide** — le fichier n'est pas sous
 `files_root/<produit>/<canal>/`. Vérifier `files_root` dans le `config.php` du

@@ -19,10 +19,13 @@ rem      (modele : tools\deploy.example.json)
 rem    - curl.exe (inclus dans Windows) : transport FTPS
 rem    - pour publier : ioncube.encoder renseigne dans deploy.json
 rem    - le secret de deploiement (saisi, ou SMARTERMAIL_DEPLOY_SECRET)
-rem    - pour declarer la release : set ASTRAL_API_SECRET=<secret HMAC>
+rem    - pour publier : set ASTRAL_API_SECRET=<secret HMAC> (exige des le
+rem      depart : sans lui, rien n'est construit, tague ni pousse)
 rem
-rem  Codes de sortie : 0 publie  |  1 refus ou echec  |  2 envoye mais
-rem  release non declaree (secret absent).
+rem  Le script tague v<version> et pousse branche + tag lui-meme, apres
+rem  la construction et avant le televersement ; il ne commite jamais.
+rem
+rem  Codes de sortie : 0 publie  |  1 refus ou echec.
 rem
 rem  Details : tools\DEPLOY.md
 rem ====================================================================

@@ -7,7 +7,13 @@
 
         secret -> mot de passe FTP -> connexion FTPS testée EN PREMIER
              │
+        contrôles git (branche, dépôt propre, tag, état de GitHub)
+        API Admin : secret présent, signature acceptée (lecture seule)
+             │
         build\package.ps1  (encodage ionCube, liste blanche, lint, fuites)
+             │
+             ├─ git tag -a v<version>  +  git push --atomic (branche + tag)
+             │           échec du push : PAUSE, le temps de pousser à la main
              │
              ├─ FTPS  →  <compte FTP>/<remote_path>/<archive>
              │           envoi sous un nom temporaire → relecture → sha256
@@ -40,8 +46,11 @@
     • publier une archive « -SOURCE » (non encodée) — elle contient le code
       en clair ; la vendre reviendrait à offrir le produit ;
     • publier un canal depuis la mauvaise branche git ;
-    • publier avec un dépôt sale, sans tag v<version>, ou depuis un commit ou
-      un tag qui n'est pas poussé (traçabilité) ;
+    • publier avec un dépôt sale, ou une version dont le tag v<version>
+      désigne déjà un autre commit (ici ou sur GitHub) ;
+    • téléverser avant que commit ET tag soient sur GitHub (traçabilité) ;
+      le script les crée et les pousse lui-même (git.auto_tag, auto_push) ;
+    • commencer sans ASTRAL_API_SECRET : la release ne serait pas déclarée ;
     • écraser une archive déjà en ligne sans --force ;
     • laisser en place une archive dont la relecture diffère de l'original.
 
@@ -502,12 +511,21 @@ if ($Check) {
 # ════════════════════════════════════════════════════════════════════════════
 Say 'Contrôles git'
 
-Push-Location $RepoRoot
-try {
-    $branch = (& git rev-parse --abbrev-ref HEAD 2>$null).Trim()
-    $dirty = (& git status --porcelain 2>$null | Out-String).Trim()
-    $commit = (& git rev-parse --short HEAD 2>$null).Trim()
-} finally { Pop-Location }
+# Jamais d'invite de mot de passe dans la console : un git qui attend une
+# saisie derrière une entrée redirigée bloquerait le script. git échoue alors
+# franchement, et c'est la pause « poussez vous-même » qui prend le relais.
+# (Le gestionnaire d'identifiants de Windows peut encore ouvrir sa fenêtre.)
+$env:GIT_TERMINAL_PROMPT = '0'
+function Invoke-Git([string[]] $GitArgs) {
+    return Invoke-Native -FilePath 'git' -ArgumentList (@('-C', $RepoRoot) + $GitArgs)
+}
+function Get-GitWhy($r) { return (($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim() }
+
+$headSha = (Invoke-Git @('rev-parse', 'HEAD')).Out.Trim()
+if ($headSha -notmatch '^[0-9a-f]{40}$') { Die "$RepoRoot n'est pas un dépôt git utilisable (git introuvable ?)." }
+$branch = (Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).Out.Trim()
+$commit = (Invoke-Git @('rev-parse', '--short', 'HEAD')).Out.Trim()
+$dirty = (Invoke-Git @('status', '--porcelain')).Out.Trim()
 
 $expected = $null
 if ($cfg.git -and $cfg.git.branches) { $expected = [string] $cfg.git.branches.$Channel }
@@ -540,41 +558,186 @@ if ($src -notmatch "'MODVersion'\s*=>\s*'([0-9][0-9.]*)'") { Die 'MODVersion ill
 $version = $Matches[1]
 Ok "version $version"
 
-if ($cfg.git.require_tag) {
-    Push-Location $RepoRoot
-    try { $tags = (& git tag --points-at HEAD 2>$null | Out-String) } finally { Pop-Location }
-    if ($tags -notmatch "(?m)^v$([regex]::Escape($version))$") {
-        Write-Host ''
-        Write-Host "  Le commit $commit ne porte pas le tag « v$version »." -ForegroundColor Red
-        Write-Host '  Ce tag est ce qui permettra, dans un an, de régénérer EXACTEMENT la'
-        Write-Host '  version à laquelle un client hors fenêtre a encore droit.'
-        Write-Host ''
-        Write-Host "    git tag -a v$version -m `"SmarterMail $version`""
-        exit 1
+# ─── Tag v<version> et dépôt distant ─────────────────────────────────────
+# Le tag est ce qui permettra, dans un an, de régénérer EXACTEMENT la version
+# à laquelle un client hors fenêtre a encore droit. Un commit ou un tag qui
+# n'existe que sur ce poste ne garantit rien : la traçabilité disparaît avec
+# le disque. D'où : tag créé ICI (git.auto_tag) et poussé ICI (git.auto_push)
+# — après une construction réussie, avant tout téléversement : un échec de
+# construction ne laisse aucun tag désignant une version jamais publiée, et
+# aucune archive ne devient téléchargeable sans que son source soit sur GitHub.
+$gitRemote = [string] (Get-Cfg $cfg.git.remote 'origin')
+$autoTag = [bool] (Get-Cfg $cfg.git.auto_tag $true)
+$autoPush = [bool] (Get-Cfg $cfg.git.auto_push $true)
+$wantTag = $autoTag -or [bool] $cfg.git.require_tag
+$wantPushed = $autoPush -or [bool] $cfg.git.require_pushed
+$tagName = "v$version"
+
+if ($wantPushed -and $branch -eq 'HEAD') { Die 'HEAD détachée : aucune branche à pousser. Placez-vous sur la branche du canal.' }
+
+# État du dépôt distant en UN aller-retour (branche + tag, tag annoté
+# « déroulé » par ^{}), puis fetch seulement si la branche distante désigne
+# un commit inconnu ici.
+function Get-RemoteState {
+    $s = [pscustomobject]@{ Error = ''; Branch = ''; HeadPushed = $false; FastForward = $false; Tag = '' }
+    $lr = Invoke-Git @('ls-remote', $gitRemote, "refs/heads/$branch", "refs/tags/$tagName", "refs/tags/$tagName^{}")
+    if ($lr.ExitCode -ne 0) { $s.Error = "git ls-remote $gitRemote impossible : $(Get-GitWhy $lr)"; return $s }
+    $plain = ''; $peeled = ''
+    foreach ($l in ($lr.Out -split "`r?`n")) {
+        $p = @($l.Trim() -split '\s+')
+        if ($p.Count -lt 2) { continue }
+        if ($p[1] -eq "refs/heads/$branch") { $s.Branch = $p[0] }
+        elseif ($p[1] -eq "refs/tags/$tagName") { $plain = $p[0] }
+        elseif ($p[1] -eq "refs/tags/$tagName^{}") { $peeled = $p[0] }
     }
-    Ok "tag v$version présent"
+    $s.Tag = $(if ($peeled -ne '') { $peeled } else { $plain })
+    if ($s.Branch -eq '') { $s.FastForward = $true; return $s }   # branche encore absente du distant
+    if ($s.Branch -eq $headSha) { $s.HeadPushed = $true; $s.FastForward = $true; return $s }
+    $f = Invoke-Git @('fetch', '--quiet', $gitRemote, $branch)
+    if ($f.ExitCode -ne 0) { $s.Error = "git fetch $gitRemote $branch impossible : $(Get-GitWhy $f)"; return $s }
+    $s.HeadPushed = (Invoke-Git @('merge-base', '--is-ancestor', $headSha, $s.Branch)).ExitCode -eq 0
+    $s.FastForward = $s.HeadPushed -or (Invoke-Git @('merge-base', '--is-ancestor', $s.Branch, $headSha)).ExitCode -eq 0
+    return $s
 }
 
-# Un commit ou un tag qui n'existe que sur ce poste ne garantit rien : la
-# traçabilité promise par le tag disparaît avec le disque. Le serveur de
-# build doit publier ce qui est sur GitHub, pas une variante locale.
-if ($cfg.git.require_pushed) {
-    $remote = [string] (Get-Cfg $cfg.git.remote 'origin')
-    $env:GIT_TERMINAL_PROMPT = '0'
-    $f = Invoke-Native -FilePath 'git' -ArgumentList @('-C', $RepoRoot, 'fetch', '--quiet', $remote, $branch)
-    if ($f.ExitCode -ne 0) {
-        $why = (($f.Out + ' ' + $f.Err) -replace '\s+', ' ').Trim()
-        if ($DryRun) { Warn2 "git fetch $remote impossible ($why) — « poussé » non vérifié." }
-        else { Die "git fetch $remote impossible : $why" }
+# Références qu'il reste à pousser, d'après un état distant.
+function Get-PushRefs($s) {
+    $refs = @()
+    if (-not $s.HeadPushed) { $refs += "HEAD:refs/heads/$branch" }
+    if ($wantTag -and $s.Tag -ne $headSha) { $refs += "refs/tags/$tagName" }
+    return $refs
+}
+
+function Stop-TagElsewhere([string] $Sha, [string] $Where, [string] $Hint = '') {
+    Write-Host ''
+    Write-Host "  Le tag $tagName existe déjà $Where, sur le commit $($Sha.Substring(0, 7)) — pas sur $commit." -ForegroundColor Red
+    Write-Host '  Une version ne se republie pas depuis un autre commit : augmentez'
+    Write-Host '  MODVersion (modules\servers\smartermail\smartermail.php), commitez, relancez.'
+    if ($Hint -ne '') { Write-Host "  $Hint" -ForegroundColor DarkGray }
+    exit 1
+}
+
+# 1. Tag local
+$tagLocal = (Invoke-Git @('rev-parse', '-q', '--verify', "refs/tags/$tagName^{commit}")).Out.Trim()
+
+# 2. Dépôt distant
+$remoteState = $null
+if (-not $wantPushed) {
+    Note 'git.auto_push et git.require_pushed désactivés : dépôt distant non consulté.'
+} elseif ($Offline) {
+    Note "hors ligne : $gitRemote non consulté."
+} else {
+    $remoteState = Get-RemoteState
+    if ($remoteState.Error -ne '') {
+        if (-not $DryRun) { Die $remoteState.Error }
+        Warn2 "$($remoteState.Error) — état distant non vérifié."
+        $remoteState = $null
+    }
+}
+if ($remoteState -and $remoteState.Tag -ne '' -and $remoteState.Tag -ne $headSha) {
+    Stop-TagElsewhere $remoteState.Tag "sur $gitRemote"
+}
+if ($tagLocal -ne '' -and $tagLocal -ne $headSha) {
+    Stop-TagElsewhere $tagLocal 'sur ce poste' "(Tag resté local d'un essai abandonné, jamais publié ? Le retirer : git tag -d $tagName)"
+}
+# Tag poussé d'ailleurs (autre poste, interface GitHub) : on le récupère
+# plutôt que d'en créer un second, différent, que le distant refuserait.
+if ($remoteState -and $tagLocal -eq '' -and $remoteState.Tag -eq $headSha) {
+    $tf = Invoke-Git @('fetch', '--quiet', $gitRemote, "refs/tags/${tagName}:refs/tags/$tagName")
+    if ($tf.ExitCode -ne 0) { Die "récupération du tag $tagName depuis $gitRemote impossible : $(Get-GitWhy $tf)" }
+    $tagLocal = $headSha
+}
+
+# 3. Ce qui est fait, ce qui reste à faire
+if ($tagLocal -ne '') {
+    Ok "tag $tagName sur $commit"
+} elseif ($autoTag) {
+    if ($dirty -ne '') {
+        if (-not $DryRun) { Die "git.auto_tag : le tag désignerait $commit, qui ne correspond pas à une archive construite depuis un dépôt sale." }
+        Warn2 'dépôt sale : en publication réelle, le tag ne serait pas créé (refus).'
+    }
+    Note "tag $tagName absent — créé sur $commit une fois l'archive construite"
+} elseif ($cfg.git.require_tag) {
+    Write-Host ''
+    Write-Host "  Le commit $commit ne porte pas le tag « $tagName »." -ForegroundColor Red
+    Write-Host '  (git.auto_tag = false : le créer vous-même, ou activer git.auto_tag.)'
+    Write-Host ''
+    Write-Host "    git tag -a $tagName -m `"SmarterMail $version`""
+    exit 1
+}
+
+if ($remoteState) {
+    $how = $(if ($autoPush) { 'poussé automatiquement avant le téléversement' } else { 'à pousser : le script attendra avant le téléversement' })
+    if ($remoteState.HeadPushed) {
+        Ok "commit $commit présent sur $gitRemote/$branch"
+    } elseif (-not $remoteState.FastForward) {
+        Die "$gitRemote/$branch contient des commits absents de ce poste : récupérez-les (git pull), puis relancez. Rien n'a été construit."
     } else {
-        $anc = Invoke-Native -FilePath 'git' -ArgumentList @('-C', $RepoRoot, 'merge-base', '--is-ancestor', 'HEAD', "$remote/$branch")
-        if ($anc.ExitCode -ne 0) { Die "le commit $commit n'est pas sur $remote/$branch : git push $remote $branch" }
-        Ok "commit $commit présent sur $remote/$branch"
-        if ($cfg.git.require_tag) {
-            $lr = Invoke-Native -FilePath 'git' -ArgumentList @('-C', $RepoRoot, 'ls-remote', '--tags', $remote, "refs/tags/v$version")
-            if ($lr.ExitCode -ne 0 -or $lr.Out.Trim() -eq '') { Die "le tag v$version n'est pas sur $remote : git push $remote v$version" }
-            Ok "tag v$version présent sur $remote"
+        Note "commit $commit absent de $gitRemote/$branch — $how"
+    }
+    if ($wantTag) {
+        if ($remoteState.Tag -eq $headSha) { Ok "tag $tagName présent sur $gitRemote" }
+        else { Note "tag $tagName absent de $gitRemote — $how" }
+    }
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+#  API ADMIN — prête AVANT de construire, taguer, pousser ou téléverser
+# ════════════════════════════════════════════════════════════════════════════
+# Sans elle, la publication s'arrêterait APRÈS le push du tag et l'envoi de
+# l'archive : une version taguée, en ligne, mais invisible des modules.
+if (-not $Offline) {
+    Say 'Serveur d''activation'
+    if ([string]::IsNullOrWhiteSpace($env:ASTRAL_API_SECRET)) {
+        if (-not $DryRun) {
+            Write-Host '  ASTRAL_API_SECRET non définie : la release ne pourrait pas être déclarée.' -ForegroundColor Red
+            Write-Host ''
+            Write-Host '    $env:ASTRAL_API_SECRET = ''<secret HMAC>'''
+            Write-Host ''
+            Die 'rien n''a été construit, tagué, poussé ni téléversé.'
         }
+        Note 'ASTRAL_API_SECRET non définie — obligatoire pour la publication réelle.'
+    } else {
+        # Lecture seule : prouve secret, key_id, horloge et allowlist IP.
+        $api = Invoke-AdminApi 'GET' "/api/v1/admin/releases?product=$product" $null
+        if ($api.Code -match '^2') {
+            Ok "API Admin joignable et signature acceptée (HTTP $($api.Code))"
+        } elseif ($api.Code -match '^(401|403)$') {
+            if ($api.Body -ne '') { Write-Host "  $($api.Body)" }
+            $m = "API Admin : signature refusée (HTTP $($api.Code)) — secret, activation.key_id, horloge (±300 s) ou IP hors allowlist."
+            if (-not $DryRun) { Die "$m Rien n'a été publié." }
+            Warn2 $m
+        } else {
+            # Route de LECTURE absente ou en panne : la déclaration (POST)
+            # peut tout de même exister — on n'en fait pas un refus.
+            Warn2 "API Admin : GET releases répond $($api.Code) — la déclaration n'est pas pré-vérifiée."
+        }
+    }
+}
+
+$encoder = [string] (Get-Cfg $cfg.ioncube.encoder '')
+$generation = [string] (Get-Cfg $cfg.ioncube.generation 'legacy')
+$phpTarget = [string] (Get-Cfg $cfg.ioncube.php_target '8.1')
+
+# Nom que package.ps1 donnera à l'archive : il ne dépend que de la version
+# et de l'encodage, donc connu AVANT de construire.
+$suffix = $(if ([string]::IsNullOrWhiteSpace($encoder)) { '-SOURCE' } else { "-php$($phpTarget -replace '\.','')" })
+$zipName = "smartermail-$version$suffix.zip"
+
+# ════════════════════════════════════════════════════════════════════════════
+#  DÉJÀ EN LIGNE ? — avant de construire : un refus coûte une seconde
+# ════════════════════════════════════════════════════════════════════════════
+$online = @()
+if ($ftpReady) {
+    Say "Cible FTPS · /$remoteDir"
+    $online = @(Get-FtpNames $remoteDir)
+    if ($online -contains $zipName) {
+        if (-not $Force) {
+            Die "« $zipName » est déjà en ligne. Un artefact publié ne doit pas changer sous les clients qui l'ont déjà. Bumpez la version, ou --force si vous savez ce que vous faites."
+        }
+        Warn2 "« $zipName » est déjà en ligne : il sera REMPLACÉ (--force)."
+    } else {
+        Ok "« $zipName » absent du canal : publication possible ($($online.Count) fichier(s) déjà présent(s))"
     }
 }
 
@@ -582,10 +745,6 @@ if ($cfg.git.require_pushed) {
 #  CONSTRUCTION
 # ════════════════════════════════════════════════════════════════════════════
 Say 'Construction'
-
-$encoder = [string] (Get-Cfg $cfg.ioncube.encoder '')
-$generation = [string] (Get-Cfg $cfg.ioncube.generation 'legacy')
-$phpTarget = [string] (Get-Cfg $cfg.ioncube.php_target '8.1')
 
 if (@('current', 'legacy', 'obsolete') -notcontains $generation) {
     Die "ioncube.generation « $generation » inconnue (current | legacy | obsolete)."
@@ -623,9 +782,6 @@ if ($php -ne '') { $pkgArgs['Php'] = $php }
 & $pkg @pkgArgs
 if ($LASTEXITCODE -ne 0) { Die 'La construction a échoué — rien n''a été publié.' }
 
-# Retrouver l'archive produite : package.ps1 nomme selon l'encodage.
-$suffix = $(if ([string]::IsNullOrWhiteSpace($encoder)) { '-SOURCE' } else { "-php$($phpTarget -replace '\.','')" })
-$zipName = "smartermail-$version$suffix.zip"
 $zipPath = Join-Path $RepoRoot "dist\$zipName"
 if (-not (Test-Path $zipPath)) { Die "Archive attendue introuvable : $zipPath" }
 Ok "archive : $zipName"
@@ -640,29 +796,88 @@ if ($zipName -like '*-SOURCE*') {
     Warn2 'Archive non encodée — en --dry-run, donc sans conséquence.'
 }
 
-# ════════════════════════════════════════════════════════════════════════════
-#  DÉJÀ EN LIGNE ?
-# ════════════════════════════════════════════════════════════════════════════
-$online = @()
-if ($ftpReady) {
-    Say "Cible FTPS · /$remoteDir"
-    $online = @(Get-FtpNames $remoteDir)
-    if ($online -contains $zipName) {
-        if (-not $Force) {
-            Die "« $zipName » est déjà en ligne. Un artefact publié ne doit pas changer sous les clients qui l'ont déjà. Bumpez la version, ou --force si vous savez ce que vous faites."
-        }
-        Warn2 "« $zipName » est déjà en ligne : il sera REMPLACÉ (--force)."
-    } else {
-        Ok "« $zipName » absent du canal : publication possible ($($online.Count) fichier(s) déjà présent(s))"
-    }
-}
-
 if ($DryRun) {
     Say $(if ($Offline) { 'Arrêt (--offline)' } else { 'Arrêt (--dry-run)' })
+    if ($tagLocal -eq '' -and $autoTag) { Note "aurait créé le tag : $tagName sur $commit" }
+    if ($remoteState) {
+        $refs = @(Get-PushRefs $remoteState)
+        if ($refs.Count -gt 0) {
+            $verb = $(if ($autoPush) { 'aurait poussé    ' } else { 'aurait attendu   ' })
+            Note "$verb : $gitRemote $($refs -join ' ')"
+        }
+    }
     Note "aurait téléversé  : ftps://${ftpHost}/$remoteDir/$zipName"
     Note "aurait déclaré    : $product $version (canal $Channel)"
     if (-not $ftpReady -and -not $Offline) { Warn2 'connexion FTPS NON testée lors de cet essai.' }
     exit 0
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+#  TAG ET PUSH — après une construction réussie, avant tout téléversement
+# ════════════════════════════════════════════════════════════════════════════
+if ($tagLocal -eq '' -and $autoTag) {
+    Say "Tag $tagName"
+    $t = Invoke-Git @('tag', '-a', $tagName, '-m', "SmarterMail $version", $headSha)
+    if ($t.ExitCode -ne 0) { Die "création du tag impossible : $(Get-GitWhy $t)" }
+    $tagLocal = $headSha
+    Ok "tag annoté $tagName créé sur $commit"
+}
+
+# Attend que le commit et le tag soient sur le dépôt distant : vérifie, et
+# sinon fait une PAUSE (Entrée = revérifier) le temps de pousser à la main.
+function Wait-Pushed {
+    while ($true) {
+        # Un commit pendant la pause : l'archive construite ne correspondrait
+        # plus au commit poussé et tagué.
+        if ((Invoke-Git @('rev-parse', 'HEAD')).Out.Trim() -ne $headSha) {
+            Die "HEAD a changé pendant l'attente : l'archive construite ne correspond plus. Relancer — rien n'a été téléversé."
+        }
+        $s = Get-RemoteState
+        if ($s.Error -eq '') {
+            if ($s.Tag -ne '' -and $s.Tag -ne $headSha) { Stop-TagElsewhere $s.Tag "sur $gitRemote" }
+            $refs = @(Get-PushRefs $s)
+            if ($refs.Count -eq 0) {
+                Ok "commit $commit$(if ($wantTag) { " et tag $tagName" }) présents sur $gitRemote"
+                return
+            }
+            if (-not $s.FastForward) { Die "$gitRemote/$branch a reçu des commits absents d'ici : récupérez-les (git pull), puis relancez. Rien n'a été téléversé." }
+            $todo = @()
+            if (-not $s.HeadPushed) { $todo += $branch }
+            if ($wantTag -and $s.Tag -ne $headSha) { $todo += $tagName }
+            $why = "manque sur $gitRemote : $($todo -join ', ')"
+        } else {
+            $why = $s.Error
+            $todo = @($branch)
+            if ($wantTag) { $todo += $tagName }
+        }
+        if ([Console]::IsInputRedirected) { Die "$why — pas de console pour attendre un push manuel. Rien n'a été téléversé." }
+        Write-Host ''
+        Write-Host "  En attente du push — $why" -ForegroundColor Yellow
+        Write-Host '  Dans un autre terminal (ou votre client git) :'
+        Write-Host ''
+        Write-Host "    git push $gitRemote $($todo -join ' ')" -ForegroundColor White
+        Write-Host ''
+        $ans = Read-Host '  Entrée : vérifier de nouveau  ·  A : abandonner'
+        if ($null -eq $ans -or $ans.Trim() -match '^[aAqQ]') {
+            Die "abandon — rien n'a été téléversé. Le tag local $tagName reste : relancer reprendra au push."
+        }
+    }
+}
+
+if ($wantPushed) {
+    Say "Push vers $gitRemote"
+    $s = Get-RemoteState
+    $refs = $(if ($s.Error -eq '') { @(Get-PushRefs $s) } else { @() })
+    if ($s.Error -eq '' -and $refs.Count -gt 0 -and $autoPush) {
+        # --atomic : branche ET tag, ou rien — jamais un tag publié sans son
+        # commit, ni l'inverse.
+        $p = Invoke-Git (@('push', '--atomic', '--porcelain', $gitRemote) + $refs)
+        if ($p.ExitCode -eq 0) { Ok "poussé : $($refs -join ' ')" }
+        else { Warn2 "git push refusé : $(Get-GitWhy $p)" }
+    } elseif ($s.Error -ne '') {
+        Warn2 $s.Error
+    }
+    Wait-Pushed
 }
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -712,20 +927,11 @@ Ok "en ligne : /$remoteDir/$zipName"
 # ════════════════════════════════════════════════════════════════════════════
 Say 'Déclaration au serveur d''activation'
 
-if ([string]::IsNullOrWhiteSpace($env:ASTRAL_API_SECRET)) {
-    Warn2 'ASTRAL_API_SECRET non définie — release NON déclarée.'
-    Warn2 'Le fichier est en ligne mais invisible des modules tant que la version n''est pas déclarée.'
-    Write-Host ''
-    Write-Host '  $env:ASTRAL_API_SECRET = ''<secret HMAC>'''
-    Write-Host "  puis relancer : tools\deploy.bat $Channel --force   (ou déclarer à la main :"
-    Write-Host "  POST /api/v1/admin/releases { product: $product, channel: $Channel, version: $version })"
-    exit 2
-}
-
+# ASTRAL_API_SECRET : exigée dès le début (section « Serveur d'activation »).
 $api = Invoke-AdminApi 'POST' '/api/v1/admin/releases' ([ordered]@{ product = $product; channel = $Channel; version = $version })
 if ($api.Code -notmatch '^2') {
     if ($api.Body -ne '') { Write-Host "  $($api.Body)" }
-    Die "déclaration refusée (HTTP $($api.Code)) — le fichier, lui, est en ligne. 401 : secret, key_id, horloge (±300 s) ou IP hors allowlist."
+    Die "déclaration refusée (HTTP $($api.Code)) — le fichier, lui, est en ligne (aucun module ne le voit encore). Une fois corrigé : tools\deploy.bat $Channel --force (tag et push déjà faits, la relance les reconnaît). 401 : secret, key_id, horloge (±300 s) ou IP hors allowlist."
 }
 Ok "version $version déclarée sur le canal $Channel (HTTP $($api.Code))"
 
@@ -762,7 +968,8 @@ if ($vs -and -not [string]::IsNullOrEmpty([string] $vs.host) -and (Test-Path ([s
 }
 
 Say 'Publié'
-Write-Host "  $product $version · canal $Channel · commit $commit" -ForegroundColor Green
+$tagInfo = $(if ($tagLocal -ne '') { " · tag $tagName" } else { '' })
+Write-Host "  $product $version · canal $Channel · commit $commit$tagInfo" -ForegroundColor Green
 Write-Host ''
 Write-Host '  Les installations activées le verront à leur prochain heartbeat' -ForegroundColor DarkGray
 Write-Host '  (quotidien), dans la limite de leur fenêtre de mises à jour.' -ForegroundColor DarkGray

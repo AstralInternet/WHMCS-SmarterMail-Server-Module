@@ -16,10 +16,11 @@
 | **Module encodé chargé sous Loader 15.5** (PHP 8.3 x86, 8.4 x64, 8.5 x86) | ✅ 2026-12-08 — `build\test-encoded.php`, intégré au build |
 | Module encodé sous **PHP 8.1 et 8.2** | ❌ aucun PHP 8.1/8.2 sur ce poste (l'encodage 8.1 n'est donc prouvé que par l'encodeur) |
 | `deploy.ps1` — FTPS, `--init`, `--check`, refus, relecture, HMAC | ✅ contre un curl simulé (scénarios : mauvais secret, envoi neuf, doublon, `--force`, renommage refusé, transfert corrompu, 401, archive exposée) ; signature HMAC vérifiée avec le code exact de `VerifyHmacSignature` |
+| **Tag + push automatiques** (`git.auto_tag`, `git.auto_push`) | ✅ 2026-12-08 contre un dépôt nu local + curl simulé : tag annoté créé après la construction, `push --atomic` branche + tag, relance qui reprend, refus (tag sur un autre commit ici / sur le distant, branche distante en avance, push refusé sans console). ⚠️ La **pause interactive** (Entrée / A) n'a pas été jouée dans une vraie console. Push non interactif vers GitHub vérifié (`--dry-run`) sur ce poste |
 | Dérivation du mot de passe FTP | ✅ identique au caractère près à `derive_password()` de Toolbox |
 | **Compte FTP réel `sm_whmcs-deploy@`** + `--check` réel | ✅ 2026-12-08 — FTPS, certificat, envoi / renommage / relecture / suppression sur web17, compte confiné à `release/whmcs-smartermail` (racine : `dev/`, `stable/`). Un premier essai enraciné sur le sous-domaine a montré le piège : deploy refuse désormais une racine contenant `config.php` + `public/` (sauf `remote_path` en `release/…`) ou `d.php` (webroot, toujours) |
 | Téléversement réel + déclaration de release | ❌ jamais fait |
-| Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1` |
+| Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1`. deploy fait un `GET` de contrôle avant de construire : `401`/`403` arrête tout ; une autre réponse (route de lecture absente) n'est qu'un avertissement |
 | Chaîne CDN (grant → fichier) | ✅ validée à la main : `200` / `403` falsifié / `404` absent |
 | Bout-en-bout WHMCS (clé → badge → refus hors fenêtre) | ❌ pas fait |
 | Hook `AfterModuleRenew` en vrai WHMCS | ❌ pas fait |
@@ -185,7 +186,10 @@ vérification par grant forgé (SSH) reste possible en option (`verify_ssh`).
 
 - **Il commite lui-même.** Ne jamais lancer `git add` / `git commit` de sa
   propre initiative — sauf demande explicite, ce qui est arrivé une fois.
-- **Ne jamais pousser** sans demande explicite.
+- **Ne jamais pousser** sans demande explicite. Une publication réelle
+  (`tools\deploy.bat stable` sans `--dry-run`) **pousse** la branche et le tag
+  `v<version>` vers GitHub : c'est au propriétaire de la lancer. Les essais
+  se font contre un dépôt nu local (clone `--bare`) et `--config` simulé.
 - `activation.astral360.com` est **la production** (Toolbox et WSA en dépendent).
   Le WHMCS `whmcs.astralinternet.com` est en revanche une **licence de
   développement** malgré son nom d'hôte — WHMCS l'affiche lui-même.
@@ -199,12 +203,10 @@ vérification par grant forgé (SSH) reste possible en option (`verify_ssh`).
 # 1. une fois : deploy.json privé, puis le compte FTP
 tools\deploy.bat --init        # affiche le mot de passe à saisir dans cPanel
 tools\deploy.bat --check       # connexion FTPS + ce que voit le compte
-# 2. publier ce qui est commité, poussé et tagué
+# 2. publier ce qui est commité (le script tague v<version> et pousse lui-même)
 git checkout release/prod
-git tag -a v1.28.0 -m "SmarterMail 1.28.0"
-git push origin release/prod v1.28.0
-tools\deploy.bat stable --dry-run
 $env:ASTRAL_API_SECRET = '<secret HMAC>'
+tools\deploy.bat stable --dry-run
 tools\deploy.bat stable
 tools\deploy.bat --check
 ```
