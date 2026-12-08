@@ -27,6 +27,9 @@ use WHMCS\Database\Capsule;
 // Bibliothèques partagées avec le module serveur (helpers + constantes).
 require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailProductSettings.php';
 require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailPackages.php';
+// Licence du module : badge d'en-tête + onglet d'activation. Purement
+// informatif — aucune fonctionnalité de cette page n'en dépend.
+require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailActivation.php';
 
 
 /**
@@ -146,7 +149,20 @@ textarea.smx-inp{resize:vertical;min-height:70px;}
 .smx-alert{border-radius:12px;padding:13px 16px;font-size:14px;margin-bottom:16px;border:1px solid transparent;}
 .smx-empty{text-align:center;padding:40px 20px;color:#64748b;}
 .smx-sub{font-size:12.5px;color:#94a3b8;font-weight:400;}
-@media(max-width:640px){.smx-g2,.smx-g3,.smx-g21{grid-template-columns:1fr;}}
+.smx-head-right{margin-left:auto;}
+.smx-badge{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;padding:7px 13px;border-radius:20px;border:1px solid transparent;white-space:nowrap;}
+.smx-badge-ok{color:#065f46;background:#ecfdf5;border-color:#a7f3d0;}
+.smx-badge-ok:hover{color:#065f46;background:#d9f7ec;}
+.smx-badge-warn{color:#92400e;background:#fffbeb;border-color:#fde68a;}
+.smx-badge-warn:hover{color:#92400e;background:#fff5db;}
+.smx-badge-mute{color:#475569;background:#f1f5f9;border-color:#e2e8f0;}
+.smx-badge-mute:hover{color:#334155;background:#e9eff5;}
+.smx-kv{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:14px;align-items:baseline;}
+.smx-kv dt{color:#64748b;font-size:12.5px;font-weight:600;}
+.smx-kv dd{margin:0;color:#0f172a;font-weight:500;}
+.smx-key{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;}
+@media(max-width:640px){.smx-g2,.smx-g3,.smx-g21{grid-template-columns:1fr;}
+.smx-head{flex-wrap:wrap;}.smx-head-right{margin-left:0;width:100%;}}
 </style>
 <script>
 function smxToggle(id){
@@ -194,7 +210,62 @@ function _sm_billing_alert(string $type, string $msg): string
         . _sm_billing_h($msg) . '</div>';
 }
 
-/** En-tête de page (logo + titre) + barre d'onglets de vue. */
+/**
+ * Libellé, couleur et infobulle du badge de licence.
+ *
+ * Deux pièges à éviter dans la formulation :
+ *   • ne JAMAIS laisser croire que le module va s'arrêter — l'exécution est
+ *     perpétuelle, et un hébergeur inquiet pour son courriel ouvre un ticket ;
+ *   • ne jamais dire « réessayez plus tard » sur un état qui ne se règle pas
+ *     tout seul (licence échue) : le renouvellement serait perdu.
+ *
+ * @return array{0:string,1:string,2:string} [libellé, classe, infobulle]
+ */
+function _sm_billing_licenseBadge(array $st): array
+{
+    $until = $st['support_expires_at'] ? ' · MAJ jusqu\'au ' . $st['support_expires_at'] : '';
+
+    if ($st['license'] === 'not_activated') {
+        return ['Non activé', 'warn',
+            'Le module fonctionne normalement. Activez-le pour recevoir les mises à jour.'];
+    }
+
+    if ($st['license'] === 'revoked') {
+        return ['Licence réutilisée ailleurs', 'warn',
+            'Cette clé a été activée sur un autre serveur. Le module continue de fonctionner, '
+            . 'mais ne reçoit plus de mises à jour.'];
+    }
+
+    // LISTE BLANCHE, pas une cascade : tout ce qui n'est pas explicitement
+    // « active » est traité comme inconnu. Sans ça, une valeur inattendue
+    // (champ renommé côté serveur, état corrompu) retombait sur le vert
+    // « Actif » — un client cesserait de renouveler en toute bonne foi.
+    // Défaut attrapé par tools/test_activation_ui.php avant mise en ligne.
+    if ($st['license'] !== 'active') {
+        return ['Statut inconnu', 'mute',
+            'Serveur d\'activation injoignable depuis plus de '
+            . SmarterMailActivation::OFFLINE_GRACE_DAYS . ' jours, ou statut illisible. '
+            . 'Aucun impact sur le fonctionnement du module.'];
+    }
+
+    if ($st['update'] === 'update_blocked') {
+        return ['Hors support' . $until, 'warn',
+            'La version ' . $st['latest'] . ' existe mais sort de votre fenêtre de mises à jour. '
+            . 'Renouvelez pour y accéder. Le module continue de fonctionner sans limitation.'];
+    }
+
+    if ($st['update'] === 'update_available') {
+        return ['MAJ ' . $st['target'] . ' disponible', 'ok',
+            'Vous utilisez la version ' . $st['installed'] . '. La ' . $st['target']
+            . ' est couverte par votre licence' . ($st['support_expires_at']
+                ? ' (jusqu\'au ' . $st['support_expires_at'] . ')' : '') . '.'];
+    }
+
+    return ['Actif' . $until, 'ok',
+        'Version ' . $st['installed'] . ' — à jour.'];
+}
+
+/** En-tête de page (logo + titre + badge de licence) + barre d'onglets de vue. */
 function _sm_billing_header(string $active): string
 {
     $base = 'addonmodules.php?module=smartermail_billing';
@@ -202,10 +273,26 @@ function _sm_billing_header(string $active): string
         'packages' => 'Forfaits',
         'global'   => 'Réglages globaux',
         'products' => 'Réglages produits <span class="smx-sub">(hérité)</span>',
+        'license'  => 'Licence',
     ];
+
+    // Le badge ne doit jamais empêcher la page de s'afficher : _sm_activationStatus()
+    // n'élève rien, mais on reste défensif — cet en-tête est sur TOUTES les vues.
+    $badge = '';
+    try {
+        [$label, $tone, $hint] = _sm_billing_licenseBadge(_sm_activationStatus());
+        $badge = '<a class="smx-badge smx-badge-' . $tone . '" href="' . $base . '&view=license"'
+            . ' title="' . _sm_billing_h($hint) . '">'
+            . '<i class="fas fa-' . ($tone === 'ok' ? 'circle-check' : ($tone === 'warn' ? 'circle-exclamation' : 'circle-question')) . '"></i> '
+            . _sm_billing_h($label) . '</a>';
+    } catch (\Throwable $e) {
+        // Pas de badge, page intacte.
+    }
+
     $h  = '<div class="smx-head">'
         . '<div class="smx-logo"><i class="fas fa-envelope"></i></div>'
         . '<div><div class="smx-eyebrow">SmarterMail</div><div class="smx-title">Forfaits</div></div>'
+        . '<div class="smx-head-right">' . $badge . '</div>'
         . '</div>';
     $h .= '<div class="smx-tabs">';
     foreach ($tabs as $key => $label) {
@@ -213,6 +300,116 @@ function _sm_billing_header(string $active): string
         $h  .= '<a class="' . $cls . '" href="' . $base . '&view=' . $key . '">' . $label . '</a>';
     }
     return $h . '</div>';
+}
+
+
+// ============================================================================
+//  VUE — Licence du module
+// ============================================================================
+
+/**
+ * Onglet « Licence » : état détaillé + activation par clé.
+ *
+ * Deux règles de rédaction tiennent toute cette page :
+ *
+ *   1. **Rassurer sur l'exécution.** Aucun état ne menace le fonctionnement du
+ *      module — c'est contractuel (exécution perpétuelle). Un hébergeur qui
+ *      croit son courriel en péril ouvre un ticket, ou pire, cherche à se
+ *      « protéger » en désinstallant.
+ *   2. **Ne jamais dire d'attendre** quand une action est requise. « Réessayez
+ *      plus tard » sur une licence échue, c'est un renouvellement perdu.
+ */
+function _sm_billing_licenseForm(string $csrf): string
+{
+    $st = _sm_activationStatus();
+    [$label, $tone, $hint] = _sm_billing_licenseBadge($st);
+
+    $h = '<div class="smx-card">'
+        . '<div class="smx-card-head">'
+        . '<span class="smx-chip">Licence</span>'
+        . '<div class="smx-title" style="font-size:18px;margin-top:10px;">État de la licence</div>'
+        . '<p class="smx-lead" style="margin:8px 0 0;">'
+        . 'Une licence active donne accès aux <strong>mises à jour</strong>. '
+        . 'Le module s\'exécute sans limite de durée : une licence échue ou absente '
+        . 'ne restreint <strong>aucune</strong> fonctionnalité et n\'affecte ni vos forfaits, '
+        . 'ni votre facturation.'
+        . '</p>'
+        . '</div>'
+        . '<div class="smx-card-body">';
+
+    $h .= '<p style="margin:0 0 18px;"><span class="smx-badge smx-badge-' . $tone . '">'
+        . _sm_billing_h($label) . '</span></p>';
+
+    $h .= '<dl class="smx-kv">';
+    $h .= '<dt>Version installée</dt><dd>' . _sm_billing_h($st['installed']) . '</dd>';
+
+    if ($st['key_masked'] !== null) {
+        $h .= '<dt>Clé</dt><dd class="smx-key">' . _sm_billing_h($st['key_masked']) . '</dd>';
+    }
+    if ($st['support_expires_at'] !== null) {
+        $h .= '<dt>Mises à jour jusqu\'au</dt><dd>' . _sm_billing_h($st['support_expires_at']) . '</dd>';
+    }
+
+    // On nomme toujours la version concernée : « une mise à jour est
+    // disponible » sans numéro n'aide ni à décider, ni à renouveler.
+    $updateText = match ($st['update']) {
+        'up_to_date'       => 'À jour — aucune version plus récente n\'est disponible.',
+        'update_available' => 'La version <strong>' . _sm_billing_h((string) $st['target'])
+                              . '</strong> est disponible et couverte par votre licence.',
+        'update_blocked'   => 'La version <strong>' . _sm_billing_h((string) $st['latest'])
+                              . '</strong> existe, mais elle est parue après la fin de votre '
+                              . 'fenêtre de mises à jour. <strong>Renouvelez</strong> pour y accéder.',
+        default            => 'Indéterminé — statut de licence inconnu.',
+    };
+    $h .= '<dt>Mises à jour</dt><dd style="font-weight:400;">' . $updateText . '</dd>';
+    $h .= '</dl>';
+
+    if ($st['stale'] && $st['license'] !== 'not_activated') {
+        $h .= '<div style="margin-top:18px;">' . _sm_billing_alert(
+            'info',
+            'Le serveur d\'activation est injoignable depuis plus de '
+            . SmarterMailActivation::OFFLINE_GRACE_DAYS . ' jours, le statut affiché n\'est donc '
+            . 'plus à jour. Le module fonctionne normalement ; la vérification reprendra d\'elle-même.'
+        ) . '</div>';
+    }
+
+    if ($st['last_error'] !== null) {
+        $h .= '<p class="smx-hint" style="margin-top:14px;">Dernier incident technique : '
+            . _sm_billing_h($st['last_error']) . '</p>';
+    }
+
+    $h .= '</div></div>';
+
+    // ── Activation / réactivation ───────────────────────────────────────────
+    $isActivated = $st['key_masked'] !== null;
+
+    $h .= '<div class="smx-card">'
+        . '<div class="smx-card-head">'
+        . '<div class="smx-title" style="font-size:18px;">'
+        . ($isActivated ? 'Remplacer la clé' : 'Activer le module') . '</div>'
+        . '<p class="smx-lead" style="margin:8px 0 0;">'
+        . ($isActivated
+            ? 'Saisissez une autre clé pour relier cette installation à une nouvelle licence.'
+            : 'Saisissez la clé reçue à l\'achat. Elle relie cette installation à votre licence.')
+        . '</p>'
+        . '</div>'
+        . '<div class="smx-card-body">'
+        . '<form method="post">'
+        . '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">'
+        . '<input type="hidden" name="action" value="activatelicense">'
+        . '<div class="smx-fg">'
+        . '<label class="smx-lbl" for="smx-lickey">Clé d\'activation</label>'
+        . '<input class="smx-name smx-key" id="smx-lickey" name="license_key" type="text"'
+        . ' placeholder="SMWM-XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false">'
+        . '<p class="smx-hint">La casse et les espaces n\'importent pas.</p>'
+        . '</div>'
+        . '<button type="submit" class="smx-btn smx-btn-primary">'
+        . '<i class="fas fa-key"></i> ' . ($isActivated ? 'Remplacer la clé' : 'Activer')
+        . '</button>'
+        . '</form>'
+        . '</div></div>';
+
+    return $h;
 }
 
 
@@ -754,6 +951,32 @@ function smartermail_billing_output($vars)
                     );
                 }
 
+            } elseif ($action === 'activatelicense') {
+                $r = _sm_activationActivate((string) ($_POST['license_key'] ?? ''));
+                if ($r['ok']) {
+                    // Un heartbeat immédiat : sans lui, la fenêtre de mises à
+                    // jour resterait vide jusqu'au prochain cron et l'admin
+                    // croirait l'activation incomplète.
+                    _sm_activationHeartbeat(true);
+                    $notice = _sm_billing_alert('success', 'Module activé. Les mises à jour sont désormais disponibles.');
+                } else {
+                    // Les codes du serveur d'activation traduits en gestes concrets.
+                    $msg = match ($r['error']) {
+                        'unknown_key'           => 'Clé inconnue. Vérifiez la saisie, ou contactez votre fournisseur.',
+                        'key_product_mismatch'  => 'Cette clé correspond à un autre produit.',
+                        'key_suspended'         => 'Cette clé est suspendue. Contactez votre fournisseur.',
+                        'key_revoked'           => 'Cette clé a été révoquée. Contactez votre fournisseur.',
+                        'key_rebind_cooldown'   => 'Cette clé est encore liée à un autre serveur. '
+                                                   . 'Attendez la fin du délai de re-liaison, ou demandez '
+                                                   . 'une réinitialisation du lien serveur à votre fournisseur.',
+                        'clé vide'              => 'Saisissez une clé d\'activation.',
+                        default                 => 'Activation impossible : ' . (string) ($r['error'] ?? 'raison inconnue'),
+                    };
+                    // Rappel systématique : rien n'est cassé pour autant.
+                    $notice = _sm_billing_alert('warning', $msg
+                        . ' Le module continue de fonctionner normalement, sans mises à jour.');
+                }
+
             } elseif ($action === 'convertproduct') {
                 $pid   = (int) ($_POST['product_id'] ?? 0);
                 $newId = _sm_billing_convertProduct($pid);
@@ -767,8 +990,14 @@ function smartermail_billing_output($vars)
 
     // Routage des vues.
     $view = (string) ($_GET['view'] ?? 'packages');
-    if (!in_array($view, ['packages', 'global', 'products'], true)) {
+    if (!in_array($view, ['packages', 'global', 'products', 'license'], true)) {
         $view = 'packages';
+    }
+
+    // Après une activation réussie, on montre le résultat plutôt que de laisser
+    // l'admin chercher où vérifier que ça a marché.
+    if (($_POST['action'] ?? '') === 'activatelicense') {
+        $view = 'license';
     }
 
     $body = $notice;
@@ -777,6 +1006,9 @@ function smartermail_billing_output($vars)
 
     } elseif ($view === 'products') {
         $body .= _sm_billing_productsView($csrf);
+
+    } elseif ($view === 'license') {
+        $body .= _sm_billing_licenseForm($csrf);
 
     } else { // packages
         $easMapiAvailable = (bool) _sm_getGlobalSetting('eas_mapi_available', true);

@@ -10,6 +10,155 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [1.28.0] - 2026-12-08
+
+### Ajouté — licence du module : clé d'activation + fenêtre de mises à jour
+
+Prépare la vente du module à des tiers. Règle commerciale : l'achat donne un droit
+d'**exécution perpétuel** + **un an de mises à jour**, repoussé par le renouvellement. Passé
+l'échéance le module **fonctionne à l'identique** ; seules les mises à jour sont refusées.
+**Aucun kill-switch, jamais.**
+
+> **Ce fichier ne décide de rien — et c'est voulu.** Le verrou réel est le `download-grant` du
+> serveur d'activation (volet A3) : sans autorisation, aucune URL signée Ed25519 n'est émise, et
+> une telle URL ne se fabrique pas. Un `if (licenceActive())` ici ne protégerait rien — IonCube
+> empêche de *lire* le code, pas de *corriger un booléen*.
+>
+> Conséquence heureuse : ce client est purement **informatif**, donc totalement tolérant.
+
+- **`lib/SmarterMailActivation.php`** — client autonome : `activate(clé)` → `enroll`,
+  `heartbeat()` → fenêtre de mises à jour, `status()` → verdict prêt à afficher. État complet
+  (clé, jeton, fenêtre, horodatages) dans le K/V existant `mod_sm_settings` — **aucune table
+  créée**.
+- **Heartbeat quotidien** dans le hook existant `DailyCronJob`, sous `try/catch`. **Jamais**
+  dans `InvoiceCreation` ni `CreateAccount` : un appel réseau de licence ne doit pas pouvoir
+  faire rater une facture.
+- **Tolérance structurelle** : aucune fonction ne lève vers l'appelant. Serveur injoignable,
+  HTTP 500, JSON illisible, `support` absent, types inattendus, K/V corrompu, licence échue,
+  jamais activée → le module fonctionne exactement pareil.
+- **Grâce hors ligne de 14 jours** : on conserve le dernier état connu. Au-delà, l'état devient
+  « inconnu » plutôt que de prétendre savoir — et ne bloque toujours rien.
+- **Réactivation autonome** : sur `401` (jeton révoqué, typiquement la clé réactivée ailleurs),
+  le client retente un enrôlement avec la clé stockée. Si elle lui appartient encore, l'incident
+  se résout **sans ticket**.
+- **Serveur d'activation** : `https://activation.astral360.com`, surchargeable par le réglage
+  global `activation_url` (essais en sandbox).
+- **Empreinte stable** (`sha256(SystemURL + chemin)`) : survit aux mises à jour du module et de
+  WHMCS, sinon chaque déploiement consommerait une re-liaison de clé et déclencherait le
+  cooldown de 7 jours côté serveur. Hachée, donc l'arborescence du client n'est pas transmise.
+- **Clé masquée** à l'affichage et dans les journaux (`SMWM-AB3CD-…-PQ6RS`) : une clé vaut une
+  licence et circule par courriel et captures d'écran.
+- **Verdict de mise à jour comparé à `max_version`** — la plus récente version *couverte*,
+  calculée par le serveur — **jamais à une date évaluée localement** : l'horloge du serveur d'un
+  client finira par mentir. Quatre états : `up_to_date`, `update_available` (+ version cible),
+  `update_blocked` (du neuf existe hors fenêtre → renouveler, la version refusée est nommée),
+  `unknown`.
+
+### Ajouté — `build/package.ps1` : pipeline de distribution IonCube
+
+Produit `dist/smartermail-<version>-php<cible>.zip`, prêt pour le CDN et pour
+`POST /admin/releases`. Version lue dans `MODVersion` — source de vérité unique.
+
+**Liste blanche, pas liste d'exclusions.** Une liste d'exclusions laisse passer tout fichier
+*nouveau* : un jour quelqu'un ajoute des notes ou un diagnostic, et ça part chez le client sans
+que personne ne le voie. Ici rien ne part qui ne soit nommé, et un fichier attendu manquant
+**interrompt** la construction au lieu de livrer un module amputé.
+
+> **Ce qui a motivé ce choix** : `CHANGELOG.md` contient les domaines de **vrais clients**
+> d'Astral (noms de tickets). Le module se vend à des hébergeurs — donc à des concurrents. Ce
+> fichier ne doit jamais sortir. Même constat corrigé dans un commentaire de `SmarterMailApi.php`
+> qui nommait un client.
+
+Encodé : `smartermail.php`, `hooks.php`, `lib/*.php`, l'addon. En clair : `lang/*.php`,
+`templates/*.tpl`, `*.css`, `*.js` — le revendeur doit pouvoir traduire et adapter sa
+présentation.
+
+Sept contrôles, **chacun vérifié en le faisant échouer** :
+
+| Contrôle | Pourquoi |
+|---|---|
+| `.php` hors liste blanche | un fichier de logique oublié = module cassé chez un client qui vient de payer |
+| Noms internes (`*test*`, `*notes*`, `*diag*`…) | contrepartie du glob `lib/*.php`, qui embarque tout nouveau fichier |
+| `require_once` tous satisfaits | contrôle d'intégrité : un fichier requis absent tue le module au chargement |
+| Lint PHP de tous les fichiers | **avant** l'encodage : après, un fichier n'est plus vérifiable |
+| Fuite de données clients (en clair) | erreur fatale sur les domaines de tickets |
+| Noms d'hôtes d'Astral (en clair) | avertissement ; `-Strict` les rend fatals |
+| Signature ionCube présente | une option d'encodeur mal passée livrerait le code en clair sous un nom rassurant |
+
+- **Nom d'archive contraint par le serveur** : le `download-grant` refuse `file_version_mismatch`
+  si le nom ne porte pas la version. Le script le vérifie avant de construire.
+- **`-SkipEncode`** valide toute la chaîne sur un poste sans encodeur ; l'archive porte alors
+  `-SOURCE` dans son nom, pour rendre impossible de publier le source par erreur.
+- **Manifeste JSON** (sha256, taille, liste des fichiers avec leur mode) à côté de l'archive.
+- `dist/` ajouté à `.gitignore`.
+
+**Deux défauts de plateforme corrigés pendant l'écriture** :
+
+1. `CreateFromDirectory` écrit les chemins avec le séparateur de l'OS, donc des **antislashs**.
+   Le client déballe sur un WHMCS **Linux** : `unzip` aurait créé un unique fichier nommé
+   `modules\servers\…\hooks.php` au lieu de l'arborescence — installation silencieusement
+   cassée, invisible depuis Windows. L'archive est désormais construite entrée par entrée, et un
+   contrôle refuse toute entrée contenant un antislash.
+2. Sous Windows PowerShell, la sortie d'erreur d'un `.exe` devient un `ErrorRecord` : la première
+   erreur de syntaxe PHP faisait remonter une trace `NativeCommandError` au lieu du rapport
+   lisible — précisément quand l'opérateur en a besoin. C'est `cmd` qui fusionne les flux
+   maintenant. (Le script est aussi enregistré **avec BOM** : sans lui, PowerShell 5.1 lit
+   l'UTF-8 en ANSI et le fichier ne s'analyse même pas.)
+
+### Ajouté — addon : onglet « Licence » + badge d'état
+
+- **Badge dans l'en-tête**, visible sur *toutes* les vues de l'addon, cliquable vers l'onglet :
+  *Actif · MAJ jusqu'au JJ-MM-AAAA* · *MAJ X.Y.Z disponible* · *Hors support* · *Non activé* ·
+  *Licence réutilisée ailleurs* · *Statut inconnu*. Rendu sous `try/catch` : un badge ne doit
+  jamais pouvoir empêcher la page de s'afficher.
+- **Onglet « Licence »** : état détaillé (version installée, clé masquée, échéance, verdict de
+  mise à jour) + champ d'activation par clé. La casse et les espaces d'un copier-coller de
+  courriel sont tolérés.
+- **Codes serveur traduits en gestes** : `unknown_key`, `key_product_mismatch`, `key_suspended`,
+  `key_revoked`, `key_rebind_cooldown` deviennent des messages qui disent quoi faire — et non
+  un code d'erreur.
+- **Heartbeat immédiat après activation** : sans lui, la fenêtre de mises à jour resterait vide
+  jusqu'au prochain cron et l'admin croirait l'activation incomplète.
+
+Deux règles de rédaction gouvernent toute cette interface, et sont **vérifiées mécaniquement** :
+
+1. **Aucun état ne laisse croire que le module s'arrête.** L'exécution est perpétuelle. Un
+   hébergeur qui croit son courriel en péril ouvre un ticket — ou se « protège » en
+   désinstallant. Tout état non nominal porte donc une réassurance explicite.
+2. **Un état non payé ne s'affiche jamais en vert**, et la version concernée est toujours
+   nommée : « une mise à jour est disponible » sans numéro n'aide ni à décider, ni à renouveler.
+
+### Corrigé — version installée illisible hors du module serveur
+
+`installedVersion()` lisait `smartermail_MetaData()`, **absente** du contexte de l'addon et du
+hook `DailyCronJob` (qui n'incluent que les `lib/`). La version rapportée aurait été `0.0.0` et
+le module aurait annoncé une mise à jour **en permanence, à tous ses clients**. Repli ajouté :
+`versionFromSource()` lit `MODVersion` dans le source sans l'exécuter (lecture bornée à 40 Ko),
+donc une seule source de vérité, aucune version maintenue en double.
+
+### Ajouté — `tools/test_activation.php` (73 assertions) et `tools/test_activation_ui.php` (39)
+
+Porte d'abord sur ce qui coûterait le plus cher : **qu'il soit impossible de bloquer le module**.
+Un afficheur qui casserait l'espace client d'un hébergeur parce qu'un serveur d'activation est en
+panne coûterait bien plus que la licence qu'il affiche. Couvre aussi le risque symétrique —
+annoncer une mise à jour non téléchargeable (ticket inutile) ou cacher qu'il faut renouveler
+(renouvellement perdu).
+
+**Trois défauts attrapés avant toute mise en ligne**, tous dans du code que la relecture
+laissait passer :
+
+1. La promesse « aucune exception » ne tenait que pour les helpers `_sm_act*()`, **pas pour la
+   classe** — un transport qui lève traversait `activate()` et `heartbeat()`. La garantie est
+   désormais **structurelle** : tous les appels internes passent par une enveloppe `call()`, de
+   sorte que la tolérance du module ne dépend plus de la discipline du transport.
+2. `_sm_billing_licenseBadge()` retombait sur un **vert « Actif »** pour toute valeur de licence
+   non reconnue (champ renommé côté serveur, état corrompu) — un client aurait cessé de
+   renouveler en toute bonne foi. Remplacé par une **liste blanche** : tout ce qui n'est pas
+   explicitement `active` est « inconnu ».
+3. `versionFromSource()` déclenchait un `Warning` PHP dans le journal de WHMCS si on lui passait
+   un répertoire (`is_readable()` est vrai pour un répertoire) — `is_file()` ajouté. Et son cache
+   `static`, partagé par tout le processus, est devenu un cache **par instance**.
+
 ## [1.27.10] - 2026-11-12
 
 ### Corrigé — jeton d'étape SmarterMail : espace client vide, puis message trompeur

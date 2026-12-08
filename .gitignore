@@ -1,0 +1,3 @@
+# Sorties de build : l'archive distribuable et son manifeste sont régénérables
+# depuis le source (build/package.ps1) et pèsent ~340 Ko par version.
+/dist/

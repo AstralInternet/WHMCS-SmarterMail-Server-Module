@@ -1252,7 +1252,7 @@ class SmarterMailApi
      *      du serveur, compléter une double authentification — le token délivré
      *      ne sert QU'À cette étape. Tout autre endpoint répond
      *      « 403 — AuthStep not allowed for this endpoint ».
-     *      ⚠ Cas réel (ticket virtu-ose.ca) : mot de passe jugé trop faible par
+     *      ⚠ Cas constaté en production : mot de passe jugé trop faible par
      *      SmarterMail ⇒ changement imposé ⇒ module totalement bloqué. Message
      *      absent de la documentation publique de SmarterMail.
      *

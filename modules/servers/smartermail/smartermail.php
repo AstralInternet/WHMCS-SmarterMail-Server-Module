@@ -108,6 +108,10 @@ require_once __DIR__ . '/lib/SmarterMailProductSettings.php';
 require_once __DIR__ . '/lib/SmarterMailDnsCheck.php';
 // Forfaits (packages) : forme normalisée + resolver + convertisseur legacy.
 require_once __DIR__ . '/lib/SmarterMailPackages.php';
+// Licence du module (clé d'activation + fenêtre de mises à jour). Purement
+// informatif : le verrou réel est le download-grant du serveur d'activation.
+// Chargé APRÈS SmarterMailPackages.php, dont il utilise le K/V global.
+require_once __DIR__ . '/lib/SmarterMailActivation.php';
 
 use WHMCS\Database\Capsule;
 
@@ -138,7 +142,7 @@ function smartermail_MetaData(): array
         // Version du module — incrémenter à chaque déploiement en production
         // Format : MAJEUR.MINEUR.CORRECTIF  (ex: 1.0.1 pour un correctif, 1.1.0 pour une nouveauté)
         // Voir CHANGELOG.md à la racine du dépôt pour l'historique détaillé.
-        'MODVersion' => '1.27.10',
+        'MODVersion' => '1.28.0',
 
         // Version de l'API WHMCS utilisée (1.1 = compatibilité large)
         'APIVersion' => '1.1',

@@ -105,6 +105,9 @@ if (defined('SM_MODULE_LIB')) {
     require_once SM_MODULE_LIB . '/SmarterMailDnsCheck.php';
     // Forfaits : forme normalisée + resolver + convertisseur (facturation).
     require_once SM_MODULE_LIB . '/SmarterMailPackages.php';
+    // Licence du module — utilisée UNIQUEMENT par le DailyCronJob (heartbeat).
+    // Aucun chemin de facturation ne l'appelle : cf. l'en-tête du fichier.
+    require_once SM_MODULE_LIB . '/SmarterMailActivation.php';
 }
 
 use WHMCS\Database\Capsule;
@@ -1197,6 +1200,26 @@ add_hook('DailyCronJob', 1, function (array $params) {
         _sm_ensureProductSettingsTable();
     } catch (\Throwable $e) {
         logActivity('SmarterMail DailyCronJob [ensureProductSettings] EXCEPTION: ' . $e->getMessage());
+    }
+
+    // ── Licence du module : heartbeat quotidien ───────────────────────────────
+    // Rafraîchit la fenêtre de mises à jour (badge de l'addon). Strictement
+    // informatif : le verrou réel est le download-grant côté serveur.
+    //
+    // Placé ICI et nulle part ailleurs — surtout pas dans InvoiceCreation : un
+    // appel réseau de licence ne doit JAMAIS pouvoir faire rater une facture.
+    // Le client est déjà tolérant (il n'élève aucune exception et conserve son
+    // dernier état connu hors ligne) ; ce try/catch est la ceinture en plus du
+    // bretelle, comme pour les autres blocs de ce hook.
+    try {
+        $smActivation = _sm_activationHeartbeat();
+        if (!$smActivation['ok'] && !$smActivation['skipped']) {
+            logActivity('SmarterMail DailyCronJob [activation] Heartbeat de licence échoué : '
+                . ($smActivation['error'] ?? 'raison inconnue')
+                . ' — le module continue de fonctionner normalement (aucune mise à jour vérifiée).');
+        }
+    } catch (\Throwable $e) {
+        logActivity('SmarterMail DailyCronJob [activation] EXCEPTION: ' . $e->getMessage());
     }
 
     // ── Transition grace → active ─────────────────────────────────────────────
