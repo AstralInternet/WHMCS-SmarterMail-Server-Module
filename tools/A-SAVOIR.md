@@ -11,12 +11,16 @@
 
 | | État |
 |---|---|
-| `package.ps1` — empaquetage + 7 contrôles | ✅ testé, chaque refus déclenché |
-| `deploy.ps1` / `deploy.bat` — gardes et `--dry-run` | ✅ testés |
-| **L'encodage ionCube lui-même** | ❌ **jamais exécuté** |
-| Téléversement réel + déclaration de release via `deploy.bat` | ❌ jamais fait (seulement en `--dry-run`) |
+| `package.ps1` — empaquetage + contrôles | ✅ testé, chaque refus déclenché |
+| **Encodage ionCube** (encodeur 15.0.1, génération legacy, bundle 8.1 + 8.2) | ✅ 2026-12-08 — exécuté, sortie contrôlée fichier par fichier |
+| **Module encodé chargé sous Loader 15.5** (PHP 8.3 x86, 8.4 x64, 8.5 x86) | ✅ 2026-12-08 — `build\test-encoded.php`, intégré au build |
+| Module encodé sous **PHP 8.1 et 8.2** | ❌ aucun PHP 8.1/8.2 sur ce poste (l'encodage 8.1 n'est donc prouvé que par l'encodeur) |
+| `deploy.ps1` — FTPS, `--init`, `--check`, refus, relecture, HMAC | ✅ contre un curl simulé (scénarios : mauvais secret, envoi neuf, doublon, `--force`, renommage refusé, transfert corrompu, 401, archive exposée) ; signature HMAC vérifiée avec le code exact de `VerifyHmacSignature` |
+| Dérivation du mot de passe FTP | ✅ identique au caractère près à `derive_password()` de Toolbox |
+| **Compte FTP réel `sm_whmcs-deploy@`** + `--check` réel | ✅ 2026-12-08 — FTPS, certificat, envoi / renommage / relecture / suppression sur web17, compte confiné à `release/whmcs-smartermail` (racine : `dev/`, `stable/`). Un premier essai enraciné sur le sous-domaine a montré le piège : deploy refuse désormais une racine contenant `config.php` + `public/` (sauf `remote_path` en `release/…`) ou `d.php` (webroot, toujours) |
+| Téléversement réel + déclaration de release | ❌ jamais fait |
+| Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1` |
 | Chaîne CDN (grant → fichier) | ✅ validée à la main : `200` / `403` falsifié / `404` absent |
-| `--check` | ⚠️ non exercé (demande `admin-api.ps1` + `ASTRAL_API_SECRET`) |
 | Bout-en-bout WHMCS (clé → badge → refus hors fenêtre) | ❌ pas fait |
 | Hook `AfterModuleRenew` en vrai WHMCS | ❌ pas fait |
 
@@ -27,9 +31,31 @@ avant, toujours.
 
 ## 2. Pièges de l'environnement — tous rencontrés pour de vrai
 
-**PHP : utiliser `C:\php\84\php.exe`.** Les installations `83` et `85` n'ont
-pas `mbstring` ; `tools/test_billing_forfaits.php` y meurt sur `mb_substr()`.
-Ce n'est pas une régression du code.
+**PHP : les dossiers s'appellent `C:\php\8.3`, `8.4`, `8.5`** (pas `84`), et
+aucun ne charge de `php.ini`. `package.ps1` prend le plus récent pour le lint
+(`-n`, sans extension). `tools/test_billing_forfaits.php` demande `mbstring` :
+`-d extension=mbstring` avec `C:\php\8.4\php.exe`.
+
+**Loaders ionCube** : téléchargés le 2026-12-08 dans `C:\php\ioncube-loaders\`
+(un sous-dossier par paquet : VC16 x86, VC17 x86, VC17 x64, thread-safe). Les
+`php.ini` ne sont pas modifiés : les tests chargent le Loader par
+`-d zend_extension=<dll>`.
+
+**Il n'existe pas de `ioncube_encoder.exe` sous Windows** : un exécutable par
+langage (`ioncube_encoder81.exe`, …), et l'option `--php-target` n'existe pas.
+L'ancien appel de `package.ps1` n'aurait jamais encodé quoi que ce soit.
+Et `cmd /c` casse sur `Program Files (x86)` : d'où `build\Invoke-Native.ps1`.
+
+**PowerShell `-File` avale les arguments `-` et `--…`** : un faux curl écrit en
+PowerShell ne reçoit pas ses arguments. Le banc d'essai du transport utilise un
+faux curl en PHP.
+
+**`chcp 65001` met un BOM dans l'entrée standard des processus lancés** —
+rencontré au premier `--check` réel : curl lisait `﻿user = …`, option
+inconnue (code 2, connexion jamais tentée). .NET Framework écrit le préambule
+de l'encodage console dès le lancement. `Invoke-Native` prête à la console un
+UTF-8 sans BOM le temps du `Start()`. **Tester le transport via `deploy.bat`**
+(qui fait le `chcp`), pas en appelant `deploy.ps1` directement.
 
 **Les `.ps1` doivent être enregistrés en UTF-8 AVEC BOM.** Sans BOM, Windows
 PowerShell 5.1 les lit en ANSI, les accents deviennent du charabia et le script
@@ -125,19 +151,24 @@ est perpétuelle, c'est contractuel.
 réimplémente pas. Toolbox a 2 273 lignes de `deploy.php` qui refont ce travail ;
 dupliquer les sept contrôles garantirait qu'un jour les deux divergent.
 
-**Transport SCP.** Fonctionne, éprouvé. Mais la clé ouvre **tout le compte**
-d'hébergement, pas seulement le CDN — un compte dédié confiné au dossier du
-CDN (comme `toolbox-deploy@` pour Toolbox) serait plus sain pour une machine
-de publication. Compromis assumé, pas un oubli.
+**Transport FTPS, compte dédié `sm_whmcs-deploy@astral360.com`** (décision du
+propriétaire, 2026-12-08), mot de passe dérivé comme Toolbox et WSA. Remplace
+SCP : la clé SSH ouvrait **tout le compte** d'hébergement, et elle n'existe
+d'ailleurs pas sur ce poste. Répertoire du compte : le dossier des archives
+seulement, jamais celui du sous-domaine (`config.php`, `d.php`). La
+vérification par grant forgé (SSH) reste possible en option (`verify_ssh`).
+
+**Bundle ionCube 8.1 + 8.2, génération legacy**, une seule archive
+`-php81` pour PHP 8.1 à 8.5. Un encodage 8.1 seul ne tourne que sur 8.1.
 
 ---
 
 ## 5. Questions ouvertes
 
-1. **Chemin de `ioncube_encoder.exe`** — toujours pas fourni. Tant que
-   `ioncube.encoder` est vide, `deploy` refuse de publier. Le
-   `deploy.example.json` de Toolbox référence un export `.iep`, donc l'encodeur
-   existe quelque part sur le poste de build.
+1. **Loader minimal des clients** — la génération legacy (encodeur 14)
+   demande un Loader récent ; le guide ionCube ne chiffre pas le minimum.
+   Toolbox fait le même choix sur son parc. Si un acheteur sur un vieux Loader
+   se plaint : `ioncube.generation = obsolete` (encodeur 13).
 2. **Clé de test contre le serveur de production** — pour le bout-en-bout
    WHMCS il faut créer une clé dans la base de licences **de production**. Jamais
    autorisé explicitement. Demander avant.
@@ -165,14 +196,21 @@ de publication. Compromis assumé, pas un oubli.
 ## 7. Première publication réelle — ordre suggéré
 
 ```powershell
+# 1. une fois : deploy.json privé, puis le compte FTP
+tools\deploy.bat --init        # affiche le mot de passe à saisir dans cPanel
+tools\deploy.bat --check       # connexion FTPS + ce que voit le compte
+# 2. publier ce qui est commité, poussé et tagué
 git checkout release/prod
 git tag -a v1.28.0 -m "SmarterMail 1.28.0"
-# renseigner ioncube.encoder dans le deploy.json privé
+git push origin release/prod v1.28.0
 tools\deploy.bat stable --dry-run
 $env:ASTRAL_API_SECRET = '<secret HMAC>'
 tools\deploy.bat stable
 tools\deploy.bat --check
 ```
+
+`--check` signale `test-plomberie.txt` (reste de test) comme fichier étranger :
+à supprimer avant la mise en service.
 
 Puis seulement : activer une clé dans le WHMCS de dev et vérifier les trois
 états du badge — *à jour* → *MAJ disponible* → *hors fenêtre* avec le refus

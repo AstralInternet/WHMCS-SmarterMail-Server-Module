@@ -8,14 +8,17 @@ rem    tools\deploy.bat                    publie le canal stable
 rem    tools\deploy.bat stable             idem, explicite
 rem    tools\deploy.bat dev                publie le canal dev
 rem    tools\deploy.bat stable --dry-run   tout sauf l'envoi et la release
-rem    tools\deploy.bat --check            etat en ligne (artefacts + versions)
+rem    tools\deploy.bat stable --offline   encodage + controles, sans reseau
+rem    tools\deploy.bat --check            connexion FTPS + sonde + etat en ligne
+rem    tools\deploy.bat --init             une fois : sel + mot de passe FTP
 rem    tools\deploy.bat stable --force     autorise l'ecrasement d'une archive
 rem
 rem  Prerequis :
-rem    - tools\deploy.json dans le dossier VOISIN "<depot>-private"
+rem    - deploy.json dans le dossier VOISIN "<depot>-private"
 rem      (modele : tools\deploy.example.json)
-rem    - ssh et scp dans le PATH (OpenSSH de Windows : deja present)
+rem    - curl.exe (inclus dans Windows) : transport FTPS
 rem    - pour publier : ioncube.encoder renseigne dans deploy.json
+rem    - le secret de deploiement (saisi, ou SMARTERMAIL_DEPLOY_SECRET)
 rem    - pour declarer la release : set ASTRAL_API_SECRET=<secret HMAC>
 rem
 rem  Codes de sortie : 0 publie  |  1 refus ou echec  |  2 envoye mais
@@ -48,20 +51,15 @@ if not defined PS_BIN (
     goto :end
 )
 
-rem --- ssh / scp requis ----------------------------------------------------
-rem Sans eux, deploy.ps1 echouerait au milieu, APRES l'encodage : autant le
-rem dire tout de suite.
-where ssh >nul 2>nul
-if not "%ERRORLEVEL%"=="0" (
-    echo ERREUR : "ssh" introuvable dans le PATH.
-    echo          Installez le client OpenSSH :
-    echo            Parametres ^> Applications ^> Fonctionnalites facultatives
-    goto :end
-)
-where scp >nul 2>nul
-if not "%ERRORLEVEL%"=="0" (
-    echo ERREUR : "scp" introuvable dans le PATH ^(client OpenSSH^).
-    goto :end
+rem --- curl requis (transport FTPS) ------------------------------------------
+rem Sans lui, deploy.ps1 echouerait au milieu, APRES l'encodage : autant le
+rem dire tout de suite. Inclus dans Windows 10 / Server 2019 et suivants.
+if not exist "%SystemRoot%\System32\curl.exe" (
+    where curl.exe >nul 2>nul
+    if errorlevel 1 (
+        echo ERREUR : "curl.exe" introuvable ^(System32 ni PATH^).
+        goto :end
+    )
 )
 
 rem --- console en UTF-8 le temps du deploiement ----------------------------

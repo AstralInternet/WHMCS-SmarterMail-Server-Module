@@ -1,39 +1,66 @@
 {
     "_doc": [
         "Modèle de configuration de tools/deploy.ps1.",
-        "Copie-le vers C:\\GitHub\\WHMCS-SmarterMail-Server-Module-private\\deploy.json (dossier VOISIN du dépôt) — JAMAIS dans le dépôt : il désigne une clé SSH et l'encodeur.",
+        "Copie-le vers C:\\GitHub\\WHMCS-SmarterMail-Server-Module-private\\deploy.json (dossier VOISIN du dépôt) — JAMAIS dans le dépôt.",
         "Le chemin peut être surchargé : tools\\deploy.bat stable --config D:\\ailleurs\\deploy.json",
         "",
-        "ssh.key : clé privée OpenSSH autorisée sur le compte d'hébergement. Préférer une clé DÉDIÉE au déploiement — celle-ci ouvre tout le compte astral360 (courriels, autres domaines), pas seulement le CDN.",
-        "ssh.remote_root : racine du CDN sur l'hôte. Les artefacts vont dans <remote_root>/<product>/<canal>/, ce qui correspond au files_root du CDN (cf. config.php du CDN, clé files_root).",
+        "ftp : compte FTP DÉDIÉ au déploiement, créé dans cPanel (web17, compte astral360). Son répertoire doit être le dossier des archives du produit : whmcs-smartermail.cdn.astral360.com/release/whmcs-smartermail — PAS le dossier du sous-domaine, qui contient config.php et d.php du CDN (un compte qui peut les réécrire peut ouvrir le produit à tous).",
+        "ftp.host : le nom d'hôte couvert par le certificat TLS du serveur FTP (sinon curl code 60).",
+        "ftp.remote_path : dossier d'un canal, RELATIF à la racine du compte FTP ; {channel} = stable | dev, {product} = product. Si le compte a pour racine le dossier du sous-domaine : release/{product}/{channel}.",
+        "ftp.cacert : vide = magasin de certificats de Windows (recommandé).",
         "",
-        "ioncube.encoder : chemin de ioncube_encoder.exe. VIDE = aucun encodage possible : deploy refusera de publier (une archive -SOURCE contient le code en clair).",
-        "ioncube.php_target : version PHP cible de l'encodage. Un binaire encodé est lié à une plage de versions ; pour en livrer plusieurs, lancer deploy une fois par cible.",
+        "auth : dérivation du mot de passe FTP (PBKDF2-SHA256), comme Toolbox et WSA. Laisser salt vide, puis une seule fois : tools\\deploy.bat --init — il crée le sel ici et affiche le mot de passe à saisir dans cPanel. Le secret, lui, n'est stocké nulle part : saisi à chaque publication (ou variable SMARTERMAIL_DEPLOY_SECRET).",
         "",
-        "activation.base_url : serveur d'activation qui enregistre la release.",
-        "activation.key_id : key_id de la clé API Admin (HMAC). Le SECRET n'est jamais ici : il est lu dans la variable d'environnement ASTRAL_API_SECRET, pour qu'il ne traîne ni sur disque ni dans l'historique du shell.",
+        "cdn.probe_url : URL PUBLIQUE où une archive serait servie si le Document Root du CDN était mal réglé. Après chaque publication, deploy vérifie qu'elle ne répond PAS 2xx. {product}, {channel}, {file}.",
         "",
-        "git.branches : canal -> branche autorisée. deploy REFUSE de publier un canal depuis une autre branche. Mettre \"\" pour désactiver le contrôle d'un canal.",
-        "git.require_clean : true = refuse de publier avec des modifications non commitées (on ne saurait plus quelle source a produit l'artefact).",
-        "git.require_tag : true = refuse de publier si le commit courant ne porte pas de tag v<version>. C'est ce qui permet, plus tard, de régénérer EXACTEMENT la version à laquelle un client hors fenêtre a droit."
+        "ioncube.encoder : DOSSIER d'installation de l'encodeur (celui qui contient ioncube_encoder81.exe, legacy\\ et obsolete\\). VIDE = aucun encodage : deploy refusera de publier.",
+        "ioncube.generation : current (15) | legacy (14, comme Toolbox) | obsolete (13). Une génération plus ancienne est lisible par des Loaders plus anciens.",
+        "ioncube.php_target : version PHP MINIMALE. 8.1 = bundle d'encodages 8.1 + 8.2 dans chaque fichier, soit PHP 8.1 à 8.5 avec une seule archive.",
+        "ioncube.runtime_tests : couples php.exe + ionCube Loader (DLL thread-safe correspondant à ce PHP : VC, x86/x64) sous lesquels l'archive extraite doit se CHARGER (build\\test-encoded.php). Bloquant. Loaders : https://www.ioncube.com/loaders.php. Vide = chargement non vérifié (avertissement).",
+        "php : php.exe pour le lint (vide = le plus récent de C:\\php\\*).",
+        "",
+        "activation.base_url / key_id : API Admin (HMAC) qui déclare la release. Le SECRET n'est jamais ici : variable d'environnement ASTRAL_API_SECRET.",
+        "",
+        "git.branches : canal -> branche autorisée (\"\" = pas de contrôle).",
+        "git.require_clean : refuse de publier avec des modifications non commitées.",
+        "git.require_tag : refuse de publier si le commit ne porte pas le tag v<version>.",
+        "git.require_pushed : refuse de publier un commit absent de <remote>/<branche>, ou un tag absent de <remote>.",
+        "",
+        "verify_ssh : FACULTATIF. Sur un poste qui détient la clé SSH du compte d'hébergement, forge un grant sur l'hôte et télécharge l'archive par le CDN. host vide = étape sautée."
     ],
-    "ssh": {
-        "host": "104.254.183.86",
-        "port": 7822,
-        "user": "astral360",
-        "key": "C:\\Users\\<vous>\\.ssh\\astral360_activation_deploy",
-        "remote_root": "~/whmcs-smartermail.cdn.astral360.com/release"
-    },
     "product": "whmcs-smartermail",
-    "ioncube": {
-        "encoder": "",
-        "php_target": "8.1"
+    "ftp": {
+        "host": "web17.astralinternet.com",
+        "port": 21,
+        "user": "sm_whmcs-deploy@astral360.com",
+        "remote_path": "{channel}",
+        "cacert": ""
     },
+    "auth": {
+        "algo": "sha256",
+        "iterations": 600000,
+        "salt": ""
+    },
+    "cdn": {
+        "probe_url": "https://whmcs-smartermail.cdn.astral360.com/release/{product}/{channel}/{file}"
+    },
+    "ioncube": {
+        "encoder": "C:\\Program Files (x86)\\ionCube PHP Encoder 15.0.1",
+        "generation": "legacy",
+        "php_target": "8.1",
+        "runtime_tests": [
+            { "php": "C:\\php\\8.3\\php.exe", "loader": "C:\\php\\ioncube-loaders\\ioncube_loaders_win_vc16_x86\\ioncube\\ioncube_loader_win_8.3.dll" },
+            { "php": "C:\\php\\8.4\\php.exe", "loader": "C:\\php\\ioncube-loaders\\ioncube_loaders_win_vc17_x86-64\\ioncube\\ioncube_loader_win_8.4.dll" },
+            { "php": "C:\\php\\8.5\\php.exe", "loader": "C:\\php\\ioncube-loaders\\ioncube_loaders_win_vc17_x86\\ioncube\\ioncube_loader_win_8.5.dll" }
+        ]
+    },
+    "php": "",
     "activation": {
         "base_url": "https://activation.astral360.com",
         "key_id": "whmcs-prod"
     },
     "git": {
+        "remote": "origin",
         "branches": {
             "stable": "release/prod",
             "dev": "release/dev",
@@ -41,6 +68,14 @@
             "current": ""
         },
         "require_clean": true,
-        "require_tag": true
+        "require_tag": true,
+        "require_pushed": true
+    },
+    "verify_ssh": {
+        "host": "",
+        "port": 7822,
+        "user": "astral360",
+        "key": "",
+        "activation_dir": "~/activation.astral360.com"
     }
 }

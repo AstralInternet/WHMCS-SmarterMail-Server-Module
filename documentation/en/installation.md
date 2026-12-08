@@ -7,7 +7,7 @@ description: Install the module, add the SmarterMail server in WHMCS, create the
 
 ## 1. Requirements
 
-- **WHMCS 8.0+**, **PHP 8.0+**.
+- **WHMCS 8.0+**, **PHP 8.1 to 8.5**, with the **ionCube Loader** (the one WHMCS already requires) — the module ships encoded.
 - A **SmarterMail 16+** server (Windows) with its **REST API v1** enabled.
 - A SmarterMail **system administrator** (sysadmin) account — the module authenticates with it to create and manage domains.
 

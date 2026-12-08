@@ -24,8 +24,27 @@
     qu'un client peut lire : d'où l'analyse de fuites ci-dessous.
 
 .PARAMETER PhpTarget
-    Version PHP cible de l'encodage (défaut 8.1). Un binaire encodé est lié à
-    une plage de versions : livrer plusieurs cibles = plusieurs archives.
+    Version PHP MINIMALE supportée (défaut 8.1). Les encodages en découlent
+    (voir $EncodingsFor) : 8.1 → bundle 8.1 + 8.2, soit PHP 8.1 à 8.4 dans
+    une seule archive.
+
+.PARAMETER Encoder
+    DOSSIER d'installation de l'encodeur ionCube (celui qui contient
+    ioncube_encoder81.exe, legacy\ et obsolete\). Vide : le plus récent de
+    « Program Files (x86)\ionCube PHP Encoder * » est retenu.
+
+.PARAMETER EncoderGeneration
+    current | legacy (défaut) | obsolete — les trois générations livrées avec
+    l'encodeur (15, 14, 13 pour l'encodeur 15). « legacy » est le choix de
+    Toolbox : des fichiers lisibles par des Loaders moins récents, chez des
+    clients qui ne mettent pas leur Loader à jour au rythme d'ionCube.
+
+.PARAMETER RuntimeTests
+    Couples « php.exe|ioncube_loader.dll ». Pour chacun, l'archive produite est
+    extraite et build\test-encoded.php la CHARGE sous ce PHP et ce Loader.
+    Bloquant : une archive qui ne se charge pas est supprimée. Seul contrôle
+    qui prouve que le bundle tourne réellement — le lint voit le source,
+    l'encodeur sa propre sortie, aucun des deux un Loader.
 
 .PARAMETER SkipEncode
     Empaquette SANS encoder. Sert à valider la chaîne (liste blanche, lint,
@@ -38,7 +57,8 @@
 
 .EXAMPLE
     .\build\package.ps1 -SkipEncode
-    .\build\package.ps1 -PhpTarget 8.2
+    .\build\package.ps1
+    .\build\package.ps1 -Encoder 'C:\Program Files (x86)\ionCube PHP Encoder 15.0.1' -EncoderGeneration legacy
 #>
 [CmdletBinding()]
 param(
@@ -46,12 +66,16 @@ param(
     [string] $Channel = 'stable',
     [string] $OutDir = 'dist',
     [string] $Encoder = '',
+    [ValidateSet('current', 'legacy', 'obsolete')]
+    [string] $EncoderGeneration = 'legacy',
     [string] $Php = '',
+    [string[]] $RuntimeTests = @(),
     [switch] $SkipEncode,
     [switch] $Strict
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Invoke-Native.ps1')
 
 # ── Constantes du produit ───────────────────────────────────────────────────
 # Le slug est FIGÉ : le module l'envoie en dur (SmarterMailActivation::PRODUCT)
@@ -133,9 +157,28 @@ if ($mainSource -notmatch "'MODVersion'\s*=>\s*'([0-9][0-9.]*)'") {
 $Version = $Matches[1]
 Write-Ok "MODVersion = $Version (lue dans smartermail.php)"
 
+# ── Encodages ionCube à produire, depuis la version PHP minimale ───────────
+# Guide de l'encodeur 15, §1.4.5 et §2.1 : un encodage 8.1 ne tourne QUE sur
+# PHP 8.1 ; un encodage 8.2 tourne sur 8.2, 8.3 et 8.4. D'où, pour « PHP 8.1 et
+# plus », un BUNDLE 8.1 + 8.2 dans chaque fichier. L'erreur naturelle —
+# encoder en 8.1 seul « parce que c'est le minimum » — livrerait un module qui
+# refuse de se charger sur tout WHMCS en PHP 8.2 ou plus.
+$EncodingsFor = @{
+    '8.1' = @('8.1', '8.2')
+    '8.2' = @('8.2')
+    '8.3' = @('8.3')
+    '8.4' = @('8.4')
+}
+if (-not $EncodingsFor.ContainsKey($PhpTarget)) {
+    Fail "PhpTarget « $PhpTarget » non pris en charge (attendu : $(($EncodingsFor.Keys | Sort-Object) -join ', '))."
+}
+$Encodings = $EncodingsFor[$PhpTarget]
+
 # Le serveur d'activation EXIGE que le nom du fichier porte la version : son
 # download-grant refuse « file_version_mismatch » sinon. C'est ce qui empêche de
 # déclarer une version couverte et d'en télécharger une autre.
+# Le suffixe « -php81 » désigne la version MINIMALE (« PHP 8.1 et plus ») ;
+# le manifeste détaille les encodages réellement embarqués.
 $suffix = ''
 if ($SkipEncode) { $suffix = '-SOURCE' } else { $suffix = "-php$($PhpTarget -replace '\.', '')" }
 $ZipName = "smartermail-$Version$suffix.zip"
@@ -244,9 +287,14 @@ if ([string]::IsNullOrWhiteSpace($phpExe)) {
     if ($cmd) {
         $phpExe = $cmd.Source
     } else {
-        foreach ($cand in @('C:\php\84\php.exe', 'C:\php\83\php.exe', 'C:\php\82\php.exe', 'C:\php\81\php.exe')) {
-            if (Test-Path $cand) { $phpExe = $cand; break }
-        }
+        # C:\php\<version>\php.exe, la plus récente d'abord. Les dossiers
+        # s'appellent « 8.4 » sur ce poste, « 84 » ailleurs : on lit la version
+        # dans le nom plutôt que de deviner l'écriture.
+        $phpDirs = @(Get-ChildItem -Path 'C:\php' -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName 'php.exe') } |
+            Sort-Object -Descending { [int] (($_.Name -replace '[^0-9]', '') + '000').Substring(0, 3) })
+        if ($phpDirs.Count -gt 0) { $phpExe = Join-Path $phpDirs[0].FullName 'php.exe' }
+        elseif (Test-Path 'C:\php\php.exe') { $phpExe = 'C:\php\php.exe' }
     }
 }
 
@@ -257,27 +305,15 @@ if ([string]::IsNullOrWhiteSpace($phpExe)) {
 Write-Host "  php : $phpExe"
 $lintFailed = @()
 
-# ErrorActionPreference abaissé AUTOUR des appels natifs seulement.
-#
-# POURQUOI : sous Windows PowerShell, rediriger la sortie d'erreur d'un .exe
-# (`2>&1`) enveloppe chaque ligne dans un ErrorRecord. Avec 'Stop', la première
-# erreur de syntaxe PHP faisait donc remonter une exception NativeCommandError
-# — c'est-à-dire une trace PowerShell illisible — au lieu du message clair
-# « N fichiers PHP invalides » que ce script est censé produire. Or c'est
-# précisément le cas où l'opérateur a besoin d'un message clair.
-# Fusion des flux par CMD, et non par le pipeline PowerShell.
-#
-# POURQUOI : sous Windows PowerShell, la sortie d'erreur d'un .exe devient un
-# ErrorRecord. Avec `2>&1` dans le pipeline, le message de PHP arrivait donc
-# habillé de la mise en forme PowerShell (« Au caractère … + CategoryInfo … »),
-# illisible — et avec 'Stop', il faisait carrément échouer le script par
-# exception au lieu de produire le rapport ci-dessous. En laissant `cmd` fusionner
-# les flux, PowerShell ne reçoit que de la sortie standard : rien à habiller.
+# Par Invoke-Native, jamais « & php 2>&1 » : sous Windows PowerShell, la
+# sortie d'erreur d'un .exe devient un ErrorRecord, et avec 'Stop' la première
+# erreur de syntaxe PHP faisait échouer le script par exception — trace
+# illisible — au lieu du rapport « N fichiers PHP invalides » ci-dessous. Or
+# c'est précisément le cas où l'opérateur a besoin d'un message clair.
 foreach ($f in @($files | Where-Object { $_.Rel -like '*.php' })) {
-    $cmdLine = '"' + $phpExe + '" -l "' + $f.Full + '" 2>&1'
-    $out = (& cmd.exe /c $cmdLine | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) {
-        $lintFailed += "$($f.Rel) : $(($out -replace '\s+', ' ').Trim())"
+    $r = Invoke-Native -FilePath $phpExe -ArgumentList @('-n', '-l', $f.Full)
+    if ($r.ExitCode -ne 0) {
+        $lintFailed += "$($f.Rel) : $((($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim())"
     }
 }
 if ($lintFailed.Count -gt 0) {
@@ -350,45 +386,149 @@ if ($SkipEncode) {
     Write-Warn2 'Cette archive contient le SOURCE EN CLAIR. Ne jamais la vendre ni la publier.'
     Write-Warn2 'Son nom porte « -SOURCE » pour éviter toute confusion.'
 } else {
-    Write-Step "Encodage IonCube (cible PHP $PhpTarget)"
+    Write-Step "Encodage IonCube (PHP $PhpTarget et plus : encodage(s) $($Encodings -join ' + '), génération $EncoderGeneration)"
 
-    $enc = $Encoder
-    if ([string]::IsNullOrWhiteSpace($enc)) {
-        $cmd = Get-Command 'ioncube_encoder' -ErrorAction SilentlyContinue
-        if ($cmd) { $enc = $cmd.Source }
+    # ── Localiser l'encodeur ───────────────────────────────────────────────
+    # Il n'existe pas de « ioncube_encoder.exe » sous Windows : un exécutable
+    # par langage PHP (ioncube_encoder81.exe, …82.exe), et une copie par
+    # génération (racine = courante, legacy\, obsolete\).
+    $encRoot = $Encoder
+    if ([string]::IsNullOrWhiteSpace($encRoot)) {
+        $installs = @(Get-ChildItem -Path @(${env:ProgramFiles(x86)}, $env:ProgramFiles) -Directory `
+                -Filter 'ionCube PHP Encoder*' -ErrorAction SilentlyContinue |
+            Sort-Object -Descending {
+                $m = [regex]::Match($_.Name, '\d+(\.\d+)*')
+                if (-not $m.Success) { [version] '0.0' }
+                elseif ($m.Value -match '\.') { [version] $m.Value }
+                else { [version] ($m.Value + '.0') }
+            })
+        if ($installs.Count -gt 0) { $encRoot = $installs[0].FullName }
     }
-    if ([string]::IsNullOrWhiteSpace($enc) -or -not (Test-Path $enc)) {
+    if ([string]::IsNullOrWhiteSpace($encRoot) -or -not (Test-Path $encRoot -PathType Container)) {
         Write-Host ''
         Write-Host '  L''encodeur ionCube est introuvable.' -ForegroundColor Red
-        Write-Host '  Indiquez-le avec -Encoder "C:\chemin\ioncube_encoder.exe",'
+        Write-Host '  Indiquez son DOSSIER d''installation avec'
+        Write-Host '    -Encoder "C:\Program Files (x86)\ionCube PHP Encoder 15.0.1"'
         Write-Host '  ou validez la chaîne sans encoder avec -SkipEncode.'
         Fail 'Encodage impossible.'
     }
+    $genDir = switch ($EncoderGeneration) {
+        'current' { $encRoot }
+        'legacy' { Join-Path $encRoot 'legacy' }
+        'obsolete' { Join-Path $encRoot 'obsolete' }
+    }
+    $passes = @()
+    foreach ($v in $Encodings) {
+        $exe = Join-Path $genDir ('ioncube_encoder{0}.exe' -f ($v -replace '\.', ''))
+        if (-not (Test-Path $exe)) {
+            Fail "Encodeur PHP $v absent de la génération « $EncoderGeneration » : $exe"
+        }
+        $passes += [pscustomobject]@{ Php = $v; Exe = $exe }
+    }
+    Write-Host "  encodeur : $genDir"
 
-    # L'encodeur travaille en place sur l'arborescence de mise en scène : il
-    # remplace chaque fichier ciblé par sa version encodée, en préservant les
-    # chemins — indispensable pour SmarterMailMetricsProvider.php, autoloadé
-    # par namespace.
-    foreach ($f in @($files | Where-Object { $_.Mode -eq 'encode' })) {
-        $target = Join-Path $stage $f.Rel
-        & $enc $target -o $target --replace-target --php-target $PhpTarget --no-doc-comments | Out-Null
-        if ($LASTEXITCODE -ne 0) { Fail "Encodage échoué : $($f.Rel)" }
+    # ── Arborescences dédiées ──────────────────────────────────────────────
+    # La source de l'encodeur ne contient QUE les fichiers « encode » de la
+    # liste blanche : lang\*.php, eux aussi des .php, doivent rester en clair,
+    # et aucun motif --copy/--ignore n'a à redire ce que la liste blanche dit
+    # déjà. Les chemins relatifs sont préservés — indispensable pour
+    # SmarterMailMetricsProvider.php, autoloadé par namespace.
+    $encSrc = "$stage-src"
+    $encOut = "$stage-enc"
+    $toEncode = @($files | Where-Object { $_.Mode -eq 'encode' })
+    foreach ($f in $toEncode) {
+        $dest = Join-Path $encSrc $f.Rel
+        $destDir = Split-Path -Parent $dest
+        if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
+        Copy-Item -LiteralPath $f.Full -Destination $dest -Force
     }
-    Write-Ok "$encodeCount fichiers encodés"
 
-    # Vérification : un fichier encodé NE DOIT PLUS contenir son source. Sans
-    # ce contrôle, une option d'encodeur mal passée livrerait le code en clair
-    # sous un nom rassurant.
-    $notEncoded = @()
-    foreach ($f in @($files | Where-Object { $_.Mode -eq 'encode' })) {
-        $head = Get-Content -Raw -Encoding UTF8 (Join-Path $stage $f.Rel)
-        if ($head -notmatch 'ionCube') { $notEncoded += $f.Rel }
+    # ── Commentaires d'en-tête : la version, LISIBLE dans le fichier encodé ─
+    # SmarterMailActivation::versionFromSource() lit MODVersion dans le SOURCE
+    # de smartermail.php quand le module n'est pas chargé (cron DailyCronJob,
+    # addon de facturation). Une fois encodé, ce source n'existe plus : sans
+    # cette ligne, la version lue serait « 0.0.0 » et le module annoncerait une
+    # mise à jour en permanence, chez tous les clients. L'en-tête d'un fichier
+    # ionCube reste en clair : la même expression régulière l'y retrouve —
+    # vérifié plus bas, sur le fichier réellement produit.
+    $header = @('--add-comment', "SmarterMail for WHMCS $Version", '--add-comment', "'MODVersion' => '$Version'")
+
+    # ── Passes d'encodage, avec reprise ────────────────────────────────────
+    # Toolbox a mesuré qu'un encodeur ionCube meurt parfois sur une corruption
+    # de son propre tas (0xC0000374, 0xC0000005), au hasard d'un fichier qui
+    # s'encode sans problème au passage suivant. Toute erreur reprend donc
+    # depuis une cible VIDE ; une vraie erreur (syntaxe hors du langage PHP
+    # visé, par exemple) échoue à chaque essai et reste bloquante.
+    $maxTries = 3
+    for ($try = 1; ; $try++) {
+        if (Test-Path $encOut) { Remove-Item -LiteralPath $encOut -Recurse -Force }
+        $why = $null
+        for ($i = 0; $i -lt $passes.Count; $i++) {
+            $a = @()
+            if ($passes.Count -gt 1) { $a += $(if ($i -eq 0) { '--bundle' } else { '--add-to-bundle' }) }
+            $a += '--no-doc-comments'
+            if ($i -eq 0) { $a += $header }
+            $a += @($encSrc, '-o', $encOut)
+
+            $r = Invoke-Native -FilePath $passes[$i].Exe -ArgumentList $a
+            if ($r.ExitCode -ne 0) {
+                $why = "PHP $($passes[$i].Php), code $($r.ExitCode) : $((($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim())"
+                break
+            }
+        }
+        if ($null -eq $why) { break }
+        if ($try -ge $maxTries) { Fail "L'encodeur a échoué à chacun des $try essais. Dernier : $why" }
+        Write-Warn2 "Encodeur en échec ($why) — nouvel essai depuis une cible vide ($($try + 1)/$maxTries)"
     }
-    if ($notEncoded.Count -gt 0) {
-        $notEncoded | ForEach-Object { Write-Host "  CLAIR $_" -ForegroundColor Red }
-        Fail 'Des fichiers censés être encodés sont restés en clair.'
+    Write-Ok "$($toEncode.Count) fichiers encodés en $($passes.Count) passe(s)"
+
+    # ── Contrôle 1 : chaque fichier encodé porte TOUS les encodages ─────────
+    # L'en-tête « <?php //ICB0 81:… 82:… » liste les langages du bundle. Un
+    # fichier en clair (option mal passée) ou à qui il manque un encodage ne
+    # se chargerait pas sur une partie des serveurs clients.
+    function Read-Head([string] $Path, [int] $Bytes) {
+        $fs = [System.IO.File]::OpenRead($Path)
+        try {
+            $buf = New-Object byte[] $Bytes
+            $len = $fs.Read($buf, 0, $Bytes)
+        } finally { $fs.Dispose() }
+        return [System.Text.Encoding]::ASCII.GetString($buf, 0, $len)
     }
-    Write-Ok 'Tous les fichiers ciblés portent la signature ionCube'
+
+    $want = (@($Encodings | ForEach-Object { $_ -replace '\.', '' }) | Sort-Object) -join ' '
+    $bad = @()
+    foreach ($f in $toEncode) {
+        $p = Join-Path $encOut $f.Rel
+        if (-not (Test-Path $p)) { $bad += "$($f.Rel) : absent de la sortie de l'encodeur"; continue }
+        $head = Read-Head $p 600
+        if ($head -notmatch '^<\?php //ICB0 ([0-9a-f: ]+)') { $bad += "$($f.Rel) : EN CLAIR"; continue }
+        $got = (@([regex]::Matches($Matches[1], '(\d+):[0-9a-f]+') | ForEach-Object { $_.Groups[1].Value }) | Sort-Object) -join ' '
+        if ($got -ne $want) { $bad += "$($f.Rel) : encodages « $got », attendus « $want »" }
+    }
+    $produced = @(Get-ChildItem -Path $encOut -Recurse -File).Count
+    if ($produced -ne $toEncode.Count) {
+        $bad += "l'encodeur a produit $produced fichiers pour $($toEncode.Count) attendus"
+    }
+    if ($bad.Count -gt 0) {
+        $bad | ForEach-Object { Write-Host "  ENCODAGE $_" -ForegroundColor Red }
+        Fail 'Sortie de l''encodeur non conforme — rien ne sera archivé.'
+    }
+    Write-Ok "Chaque fichier encodé porte le bundle complet (PHP $($Encodings -join ' + '))"
+
+    # Les versions encodées remplacent les sources dans l'arborescence livrée.
+    foreach ($f in $toEncode) {
+        Copy-Item -LiteralPath (Join-Path $encOut $f.Rel) -Destination (Join-Path $stage $f.Rel) -Force
+    }
+    Remove-Item -LiteralPath $encSrc, $encOut -Recurse -Force -ErrorAction SilentlyContinue
+
+    # ── Contrôle 2 : la version reste lisible sans exécuter le module ───────
+    # Même lecture que SmarterMailActivation::versionFromSource() : 40 000
+    # premiers octets, même expression régulière.
+    $mainEncoded = Join-Path $stage 'modules/servers/smartermail/smartermail.php'
+    if ((Read-Head $mainEncoded 40000) -notmatch "'MODVersion'\s*=>\s*'([0-9][0-9.]*)'" -or $Matches[1] -ne $Version) {
+        Fail 'MODVersion illisible dans smartermail.php encodé : le module rapporterait « 0.0.0 » depuis le cron et l''addon.'
+    }
+    Write-Ok "MODVersion $Version lisible dans smartermail.php encodé (repli versionFromSource)"
 }
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -445,6 +585,50 @@ if ($count -ne $files.Count) {
 }
 Write-Ok "$count entrées, toutes en « / » (déballage Linux correct)"
 
+# ════════════════════════════════════════════════════════════════════════════
+#  8 bis. EXÉCUTION SOUS IONCUBE LOADER — l'archive elle-même, extraite
+# ════════════════════════════════════════════════════════════════════════════
+$runtimeTested = @()
+if (-not $SkipEncode) {
+    Write-Step 'Exécution sous ionCube Loader'
+    if ($RuntimeTests.Count -eq 0) {
+        Write-Warn2 'Aucun couple PHP/Loader configuré : chargement réel NON vérifié (ioncube.runtime_tests).'
+    } else {
+        $probe = Join-Path $PSScriptRoot 'test-encoded.php'
+        $unz = "$stage-unzip"
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $unz)
+        $rtFailed = @()
+        try {
+            foreach ($pair in $RuntimeTests) {
+                $tPhp, $tLoader = $pair -split '\|', 2
+                if (-not (Test-Path $tPhp) -or -not (Test-Path $tLoader)) {
+                    $rtFailed += "introuvable : $pair"
+                    continue
+                }
+                Write-Host "  $tPhp"
+                $r = Invoke-Native -FilePath $tPhp -ArgumentList @('-n', '-d', "zend_extension=$tLoader", $probe, $unz, $Version)
+                $out = ($r.Out + $r.Err).TrimEnd()
+                if ($out -ne '') { $out -split "`r?`n" | ForEach-Object { Write-Host $_ } }
+                if ($r.ExitCode -ne 0) {
+                    $rtFailed += "$tPhp (code $($r.ExitCode))"
+                } elseif ($r.Out -match 'PHP (\S+) .*ionCube Loader (\S+)') {
+                    $runtimeTested += "PHP $($Matches[1]) / Loader $($Matches[2])"
+                }
+            }
+        } finally {
+            Remove-Item -LiteralPath $unz -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if ($rtFailed.Count -gt 0) {
+            # Pas d'archive non prouvée qui traîne dans dist\ : elle finirait
+            # téléversée à la main.
+            Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+            $rtFailed | ForEach-Object { Write-Host "  ÉCHEC $_" -ForegroundColor Red }
+            Fail 'Le module encodé ne se charge pas partout — archive supprimée.'
+        }
+        Write-Ok "Chargé et vérifié sous : $($runtimeTested -join ' · ')"
+    }
+}
+
 $zipInfo = Get-Item $zipPath
 $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLower()
 
@@ -456,7 +640,10 @@ $manifest = [ordered]@{
     channel     = $Channel
     version     = $Version
     php_target  = $(if ($SkipEncode) { $null } else { $PhpTarget })
+    php_encodings = $(if ($SkipEncode) { @() } else { @($Encodings) })
+    encoder     = $(if ($SkipEncode) { $null } else { "$(Split-Path -Leaf $encRoot) / $EncoderGeneration" })
     encoded     = (-not $SkipEncode.IsPresent)
+    runtime_tested = @($runtimeTested)
     file        = $ZipName
     sha256      = $sha
     size_bytes  = $zipInfo.Length

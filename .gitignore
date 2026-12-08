@@ -4,6 +4,6 @@
 
 # Configuration de déploiement : elle vit dans le dossier VOISIN
 # « <dépôt>-private », jamais ici. Ce filet attrape le copier-coller malheureux :
-# elle désigne une clé SSH ouvrant tout le compte d'hébergement.
+# elle porte le sel dont se dérive le mot de passe du compte FTP de déploiement.
 deploy.json
 
