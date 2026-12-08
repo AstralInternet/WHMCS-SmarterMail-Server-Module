@@ -1,3 +1,9 @@
 # Sorties de build : l'archive distribuable et son manifeste sont régénérables
 # depuis le source (build/package.ps1) et pèsent ~340 Ko par version.
 /dist/
+
+# Configuration de déploiement : elle vit dans le dossier VOISIN
+# « <dépôt>-private », jamais ici. Ce filet attrape le copier-coller malheureux :
+# elle désigne une clé SSH ouvrant tout le compte d'hébergement.
+deploy.json
+

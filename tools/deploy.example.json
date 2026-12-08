@@ -1,0 +1,46 @@
+{
+    "_doc": [
+        "Modèle de configuration de tools/deploy.ps1.",
+        "Copie-le vers C:\\GitHub\\WHMCS-SmarterMail-Server-Module-private\\deploy.json (dossier VOISIN du dépôt) — JAMAIS dans le dépôt : il désigne une clé SSH et l'encodeur.",
+        "Le chemin peut être surchargé : tools\\deploy.bat stable --config D:\\ailleurs\\deploy.json",
+        "",
+        "ssh.key : clé privée OpenSSH autorisée sur le compte d'hébergement. Préférer une clé DÉDIÉE au déploiement — celle-ci ouvre tout le compte astral360 (courriels, autres domaines), pas seulement le CDN.",
+        "ssh.remote_root : racine du CDN sur l'hôte. Les artefacts vont dans <remote_root>/<product>/<canal>/, ce qui correspond au files_root du CDN (cf. config.php du CDN, clé files_root).",
+        "",
+        "ioncube.encoder : chemin de ioncube_encoder.exe. VIDE = aucun encodage possible : deploy refusera de publier (une archive -SOURCE contient le code en clair).",
+        "ioncube.php_target : version PHP cible de l'encodage. Un binaire encodé est lié à une plage de versions ; pour en livrer plusieurs, lancer deploy une fois par cible.",
+        "",
+        "activation.base_url : serveur d'activation qui enregistre la release.",
+        "activation.key_id : key_id de la clé API Admin (HMAC). Le SECRET n'est jamais ici : il est lu dans la variable d'environnement ASTRAL_API_SECRET, pour qu'il ne traîne ni sur disque ni dans l'historique du shell.",
+        "",
+        "git.branches : canal -> branche autorisée. deploy REFUSE de publier un canal depuis une autre branche. Mettre \"\" pour désactiver le contrôle d'un canal.",
+        "git.require_clean : true = refuse de publier avec des modifications non commitées (on ne saurait plus quelle source a produit l'artefact).",
+        "git.require_tag : true = refuse de publier si le commit courant ne porte pas de tag v<version>. C'est ce qui permet, plus tard, de régénérer EXACTEMENT la version à laquelle un client hors fenêtre a droit."
+    ],
+    "ssh": {
+        "host": "104.254.183.86",
+        "port": 7822,
+        "user": "astral360",
+        "key": "C:\\Users\\<vous>\\.ssh\\astral360_activation_deploy",
+        "remote_root": "~/whmcs-smartermail.cdn.astral360.com/release"
+    },
+    "product": "whmcs-smartermail",
+    "ioncube": {
+        "encoder": "",
+        "php_target": "8.1"
+    },
+    "activation": {
+        "base_url": "https://activation.astral360.com",
+        "key_id": "whmcs-prod"
+    },
+    "git": {
+        "branches": {
+            "stable": "release/prod",
+            "dev": "release/dev",
+            "edge": "",
+            "current": ""
+        },
+        "require_clean": true,
+        "require_tag": true
+    }
+}
