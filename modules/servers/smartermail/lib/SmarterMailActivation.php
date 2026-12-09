@@ -87,6 +87,9 @@ class SmarterMailActivation
     /** Version résolue une fois par instance (cf. installedVersion()). */
     private ?string $versionCache = null;
 
+    /** État faisant autorité après une écriture (cf. state() et saveState()). */
+    private ?array $stateCache = null;
+
     public function __construct(?string $baseUrl = null)
     {
         $url = $baseUrl
@@ -111,6 +114,19 @@ class SmarterMailActivation
      */
     public function state(): array
     {
+        // Mémoire d'instance : elle fait AUTORITÉ dès qu'on a écrit.
+        //
+        // POURQUOI : `_sm_getGlobalSetting()` possède un cache statique par clé
+        // que `_sm_setGlobalSetting()` n'invalide pas. Relire après écriture
+        // renvoie donc la valeur d'AVANT. Constaté en production le 2026-12-09 :
+        // après une activation réussie, la page affichait « Module activé » et,
+        // juste en dessous, le badge « Non activé » — et surtout le heartbeat
+        // immédiat se croyait non activé, donc se sautait : la fenêtre de mises
+        // à jour n'était jamais récupérée.
+        if ($this->stateCache !== null) {
+            return $this->stateCache;
+        }
+
         $raw = _sm_getGlobalSetting(self::STATE_KEY, null);
         $s = is_array($raw) ? $raw : [];
 
@@ -134,10 +150,9 @@ class SmarterMailActivation
     /**
      * Fusionne des champs dans l'état persisté et renvoie l'état résultant.
      *
-     * ⚠️ `_sm_getGlobalSetting()` possède un cache statique par clé que
-     * `_sm_setGlobalSetting()` n'invalide PAS : dans la même requête, relire
-     * après écriture renverrait la valeur périmée. On renvoie donc l'état
-     * calculé ici, et les appelants ne relisent jamais juste après avoir écrit.
+     * Met à jour la mémoire d'instance EN MÊME TEMPS que la base : tout ce qui
+     * lit l'état après cet appel — dans la même requête — voit la vérité, et
+     * non le cache statique périmé de `_sm_getGlobalSetting()`.
      *
      * @param  array<string,mixed> $patch
      * @return array L'état complet après fusion.
@@ -146,13 +161,17 @@ class SmarterMailActivation
     {
         $merged = array_merge($this->state(), $patch);
 
-        // On ne persiste pas les champs dérivés (`activated` est déduit du token).
+        // `activated` est dérivé du token : on ne le persiste pas.
         $persist = $merged;
         unset($persist['activated']);
 
         _sm_setGlobalSetting(self::STATE_KEY, $persist);
 
-        return $merged;
+        // Recalculer `activated` plutôt que de garder la valeur fusionnée : un
+        // patch qui efface le token (révocation) doit le faire retomber à faux.
+        $merged['activated'] = ($merged['token'] ?? null) !== null && $merged['token'] !== '';
+
+        return $this->stateCache = $merged;
     }
 
     /** L'état connu est-il trop vieux pour être présenté comme fiable ? */
@@ -485,10 +504,17 @@ class SmarterMailActivation
 
         $update = 'unknown';
         if ($license === 'active') {
-            if ($max !== null && version_compare($max, $installed, '>')) {
+            if ($latest === null) {
+                // JAMAIS vérifié : aucune version connue du serveur. Dire « à
+                // jour » ici serait une affirmation tirée du vide — c'est ce que
+                // faisait la version précédente, et un client fraîchement activé
+                // s'entendait répondre qu'il était à jour sans qu'aucune
+                // vérification n'ait eu lieu.
+                $update = 'not_checked';
+            } elseif ($max !== null && version_compare($max, $installed, '>')) {
                 // Une version couverte est plus récente : mise à jour autorisée.
                 $update = 'update_available';
-            } elseif ($latest !== null && version_compare($latest, $installed, '>')) {
+            } elseif (version_compare($latest, $installed, '>')) {
                 // Il existe du neuf, mais hors fenêtre → renouvellement.
                 $update = 'update_blocked';
             } else {

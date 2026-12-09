@@ -33,8 +33,23 @@ $GLOBALS['SM_KV'] = [];
 
 function _sm_getGlobalSetting(string $key, $default = null)
 {
-    // Pas de cache statique ici, contrairement à la production : les tests
-    // doivent pouvoir observer chaque écriture.
+    // Par défaut, lecture directe : les tests observent chaque écriture.
+    //
+    // Avec $GLOBALS['SM_KV_STATIC_CACHE'] = true, on reproduit FIDÈLEMENT la
+    // production : _sm_getGlobalSetting() y garde un cache statique par clé que
+    // _sm_setGlobalSetting() n'invalide pas. Une clé lue une fois ne change
+    // donc plus de la requête, même après écriture. C'est ce piège qui a
+    // produit, le 2026-12-09, « Module activé » au-dessus d'un badge
+    // « Non activé » — et un heartcheck qui se sautait.
+    if (!empty($GLOBALS['SM_KV_STATIC_CACHE'])) {
+        if (!array_key_exists($key, $GLOBALS['SM_KV_FROZEN'])) {
+            $GLOBALS['SM_KV_FROZEN'][$key] = array_key_exists($key, $GLOBALS['SM_KV'])
+                ? $GLOBALS['SM_KV'][$key] : null;
+        }
+
+        return $GLOBALS['SM_KV_FROZEN'][$key] ?? $default;
+    }
+
     return array_key_exists($key, $GLOBALS['SM_KV']) ? $GLOBALS['SM_KV'][$key] : $default;
 }
 
@@ -97,6 +112,7 @@ class FakeActivation extends SmarterMailActivation
 function freshClient(array ...$responses): FakeActivation
 {
     $GLOBALS['SM_KV'] = [];
+    $GLOBALS['SM_KV_FROZEN'] = [];   // sinon le cache figé fuiterait d'un test à l'autre
     $c = new FakeActivation('https://activation.test');
     $c->queue = $responses;
 
@@ -313,6 +329,62 @@ ok('jeton Bearer envoyé au heartbeat', str_starts_with((string) $c->calls[1]['t
 ok('endpoint /heartbeat appelé',       $c->calls[1]['path'] === '/api/v1/heartbeat');
 
 // ════════════════════════════════════════════════════════════════════════════
+echo "\n=== 6b. RÉGRESSION — état périmé après écriture (constaté en prod) ===\n";
+// Le K/V de production possède un cache STATIQUE par clé que l'écriture
+// n'invalide pas. Symptômes observés le 2026-12-09, après une activation
+// réussie : la page affichait « Module activé » ET le badge « Non activé », et
+// surtout le heartbeat immédiat se croyait non activé — donc se sautait, et la
+// fenêtre de mises à jour n'était jamais récupérée.
+//
+// On REPRODUIT ce cache ici : une fois lue, la clé ne change plus côté K/V.
+// Sans la mémoire d'instance, ce bloc échoue.
+$GLOBALS['SM_KV'] = [];
+$GLOBALS['SM_KV_FROZEN'] = [];
+$GLOBALS['SM_KV_STATIC_CACHE'] = true;   // ← le cache de production
+
+$c = new FakeActivation('https://activation.test');
+$c->queue = [enrollOk('2027-12-01'), beatOk('2027-12-01', '1.29.0', '1.29.0')];
+
+$r = $c->activate($KEY);
+ok('activation réussie',                       $r['ok'] === true);
+// LE test : juste après l'écriture, l'état relu doit être le NOUVEAU.
+ok('état relu = activé (pas le cache périmé)', $c->state()['activated'] === true);
+ok('clé relue correctement',                   $c->state()['key'] === $KEY);
+
+// Conséquence directe du bogue : le heartbeat enchaîné se sautait.
+$h = $c->heartbeat(true);
+ok('heartbeat enchaîné NON sauté',             $h['skipped'] === false);
+ok('heartbeat enchaîné réussi',                $h['ok'] === true);
+ok('fenêtre de MAJ récupérée',                 $c->state()['latest_version'] === '1.29.0');
+ok('le badge voit la MAJ',                     $c->status()['update'] === 'update_available');
+
+// Une révocation doit faire retomber `activated`, malgré la mémoire d'instance.
+$c2 = freshClient(enrollOk('2027-12-01'), ['ok' => false, 'code' => 401, 'data' => null, 'error' => 'rejected'],
+    ['ok' => false, 'code' => 409, 'data' => null, 'error' => 'key_rebind_cooldown']);
+$c2->activate($KEY);
+$c2->heartbeat(true);
+ok('révocation → activated repasse à faux',    $c2->state()['activated'] === false);
+
+$GLOBALS['SM_KV_STATIC_CACHE'] = false;  // retour au K/V direct
+
+echo "\n=== 6c. RÉGRESSION — ne pas affirmer « à jour » sans avoir vérifié ===\n";
+// Activé mais aucun heartbeat : latest_version est null. L'ancienne logique
+// retombait sur « up_to_date » — une affirmation tirée du vide, servie à un
+// client qui vient tout juste d'activer.
+$c = freshClient(enrollOk('2027-12-01'));
+$c->activate($KEY);
+$st = $c->status();
+ok('licence active',                           $st['license'] === 'active');
+ok('verdict = not_checked, pas up_to_date',    $st['update'] === 'not_checked');
+ok('aucune version annoncée',                  $st['latest'] === null && $st['target'] === null);
+ok('échéance tout de même connue',             $st['support_expires_at'] === '2027-12-01');
+
+// Après un vrai heartbeat qui confirme l'égalité, « à jour » devient légitime.
+$c = freshClient(enrollOk('2027-12-01'), beatOk('2027-12-01', '1.27.10', '1.27.10'));
+$c->activate($KEY);
+$c->heartbeat(true);
+ok('après vérification → up_to_date',          $c->status()['update'] === 'up_to_date');
+
 echo "\n=== 7. Version installée lue dans le source (contexte addon / cron) ===\n";
 // ENJEU : ce lib est chargé par l'addon ET par le hook DailyCronJob, qui
 // n'incluent PAS smartermail.php. Sans ce repli, la version rapportée serait

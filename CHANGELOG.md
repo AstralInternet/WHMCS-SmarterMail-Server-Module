@@ -10,6 +10,51 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [1.28.1] - 2026-12-09
+
+### Corrigé — après une activation, l'état lu était celui d'avant
+
+Constaté en production : la page affichait le bandeau vert « Module activé » et, juste en
+dessous, le badge **« Non activé »**.
+
+`_sm_getGlobalSetting()` garde un **cache statique par clé** que `_sm_setGlobalSetting()`
+n'invalide pas. Tout ce qui relisait l'état après l'écriture — dans la même requête — recevait
+la valeur d'avant. Le piège était documenté dans l'en-tête de `SmarterMailActivation.php` ;
+seule `saveState()` s'en protégeait, pas `state()` relu ensuite par le badge et le panneau.
+
+- **Mémoire d'instance** : `saveState()` la met à jour en même temps que la base, `state()` la
+  préfère. `activated` est recalculé à chaque écriture, pour qu'une révocation le fasse bien
+  retomber à faux.
+
+### Corrigé — le heartbeat d'activation ne tournait jamais
+
+Même cause, conséquence plus coûteuse. L'addon déclenche un heartbeat immédiatement après une
+activation réussie ; celui-ci relisait l'état périmé, se croyait **non activé** et se sautait.
+
+Le journal du serveur d'activation le montre sans ambiguïté : `POST /api/v1/enroll → 200`,
+puis **plus rien**. `latest_version` et `max_version` restaient donc vides jusqu'au cron du
+lendemain.
+
+> Le chemin du cron quotidien, lui, n'a jamais été affecté : il crée une instance neuve et lit
+> l'état avant toute écriture.
+
+### Corrigé — « À jour » était affirmé sans aucune vérification
+
+Quand `latest_version` est `null` — activé, mais jamais interrogé — `status()` retombait sur
+`up_to_date`. Le module annonçait donc **« À jour — aucune version plus récente n'est
+disponible »** à un client qui venait d'activer, sans qu'aucune vérification n'ait eu lieu.
+Une affirmation tirée du vide, et la plus trompeuse possible : elle dissuade de chercher plus
+loin.
+
+- Nouvel état **`not_checked`** : « Pas encore vérifié — la recherche de mises à jour a lieu
+  une fois par jour. » Le badge reste « Actif » mais son infobulle le dit aussi.
+
+### Tests — 13 assertions de régression (86 au total)
+
+`tools/test_activation.php` reproduit désormais **fidèlement** le cache statique de production
+(`SM_KV_STATIC_CACHE`) : une clé lue une fois ne change plus, même après écriture. Sans les
+correctifs, 7 assertions tombent — vérifié en les neutralisant.
+
 ## [1.28.0] - 2026-12-08
 
 ### Ajouté — licence du module : clé d'activation + fenêtre de mises à jour

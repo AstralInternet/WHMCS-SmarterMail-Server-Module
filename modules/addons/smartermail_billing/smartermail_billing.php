@@ -254,6 +254,12 @@ function _sm_billing_licenseBadge(array $st): array
             . 'Renouvelez pour y accéder. Le module continue de fonctionner sans limitation.'];
     }
 
+    if ($st['update'] === 'not_checked') {
+        return ['Actif' . $until, 'ok',
+            'Version ' . $st['installed'] . '. La recherche de mises à jour n\'a pas encore eu '
+            . 'lieu — elle se fait une fois par jour avec le cron de WHMCS.'];
+    }
+
     if ($st['update'] === 'update_available') {
         return ['MAJ ' . $st['target'] . ' disponible', 'ok',
             'Vous utilisez la version ' . $st['installed'] . '. La ' . $st['target']
@@ -354,6 +360,9 @@ function _sm_billing_licenseForm(string $csrf): string
     // disponible » sans numéro n'aide ni à décider, ni à renouveler.
     $updateText = match ($st['update']) {
         'up_to_date'       => 'À jour — aucune version plus récente n\'est disponible.',
+        // Activé mais jamais interrogé : ne RIEN affirmer. La vérification a
+        // lieu une fois par jour avec le cron de WHMCS.
+        'not_checked'      => 'Pas encore vérifié — la recherche de mises à jour a lieu une fois par jour.',
         'update_available' => 'La version <strong>' . _sm_billing_h((string) $st['target'])
                               . '</strong> est disponible et couverte par votre licence.',
         'update_blocked'   => 'La version <strong>' . _sm_billing_h((string) $st['latest'])
