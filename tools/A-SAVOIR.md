@@ -17,6 +17,7 @@
 | Module encodé sous **PHP 8.1 et 8.2** | ❌ aucun PHP 8.1/8.2 sur ce poste (l'encodage 8.1 n'est donc prouvé que par l'encodeur) |
 | `deploy.ps1` — FTPS, `--init`, `--check`, refus, relecture, HMAC | ✅ contre un curl simulé (scénarios : mauvais secret, envoi neuf, doublon, `--force`, renommage refusé, transfert corrompu, 401, archive exposée) ; signature HMAC vérifiée avec le code exact de `VerifyHmacSignature` |
 | **Tag + push automatiques** (`git.auto_tag`, `git.auto_push`) | ✅ 2026-12-08 contre un dépôt nu local + curl simulé : tag annoté créé après la construction, `push --atomic` branche + tag, relance qui reprend, refus (tag sur un autre commit ici / sur le distant, branche distante en avance, push refusé sans console). ⚠️ La **pause interactive** (Entrée / A) n'a pas été jouée dans une vraie console. Push non interactif vers GitHub vérifié (`--dry-run`) sur ce poste |
+| Bascule de branche (`git.auto_switch`) | ✅ 2026-12-09 sur le banc (dépôt nu + curl simulé), lancé depuis `main` : `--dry-run` et publication réelle sur `release/prod` (tag sur son commit), commits de `main` non fusionnés signalés, refus avec un fichier non commité, retour sur `main` après succès comme après échec, `--check` sans bascule, `auto_switch: false` = refus |
 | Clé API chiffrée (`--init-api`, `activation.secret_enc`) | ✅ 2026-12-09 contre curl simulé : clé refusée (401) → rien écrit ; acceptée → chiffrée, aucune trace en clair ; publication, `--dry-run` et `--check` la déchiffrent (signatures validées par le code de `VerifyHmacSignature`) ; valeur altérée → avertissement en essai, refus en publication ; `ASTRAL_API_SECRET` l'emporte. Saisie masquée non jouée dans une vraie console |
 | Dérivation du mot de passe FTP | ✅ identique au caractère près à `derive_password()` de Toolbox |
 | **Compte FTP réel `sm_whmcs-deploy@`** + `--check` réel | ✅ 2026-12-08 — FTPS, certificat, envoi / renommage / relecture / suppression sur web17, compte confiné à `release/whmcs-smartermail` (racine : `dev/`, `stable/`). Un premier essai enraciné sur le sous-domaine a montré le piège : deploy refuse désormais une racine contenant `config.php` + `public/` (sauf `remote_path` en `release/…`) ou `d.php` (webroot, toujours) |
@@ -214,8 +215,8 @@ PowerShell (PSReadLine 2.0 de ce poste garde l'historique sur disque).
 tools\deploy.bat --init        # affiche le mot de passe à saisir dans cPanel
 tools\deploy.bat --check       # connexion FTPS + ce que voit le compte
 tools\deploy.bat --init-api    # clé API dédiée (backend → Clés API), chiffrée dans deploy.json
-# 2. publier ce qui est commité (le script tague v<version> et pousse lui-même)
-git checkout release/prod
+# 2. publier ce qui est commité sur release/prod, depuis n'importe quelle branche
+#    (le script bascule sur release/prod, tague v<version>, pousse, puis revient)
 tools\deploy.bat stable --dry-run
 tools\deploy.bat stable
 tools\deploy.bat --check

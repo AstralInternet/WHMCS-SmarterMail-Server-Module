@@ -16,6 +16,14 @@ tools\deploy.bat stable --force       autorise l'écrasement d'une archive déj�
 
 Codes de sortie : `0` publié · `1` refus ou échec.
 
+**Depuis n'importe quelle branche.** Lancé depuis `main`, deploy extrait la
+branche du canal (`stable` ← `release/prod`, `dev` ← `release/dev`), relance le
+`deploy.ps1` **de cette branche** — l'outil et ce qu'il publie viennent du même
+commit — puis revient sur `main`, que la publication réussisse ou non. Il
+refuse de basculer avec des modifications non commitées, et signale les commits
+de `main` absents de `release/prod` : **ils ne partent pas** tant qu'ils n'y
+sont pas fusionnés. `git.auto_switch: false` rétablit le refus simple.
+
 ---
 
 ## Ce que fait la chaîne
@@ -184,7 +192,8 @@ sha256 du corps).
 | Refus | Pourquoi |
 |---|---|
 | Archive `-SOURCE` | elle contient le code en clair |
-| Canal publié depuis la mauvaise branche | `stable` ← `release/prod`, `dev` ← `release/dev` |
+| Changer de branche avec des modifications non commitées | elles suivraient, ou bloqueraient l'extraction |
+| Canal publié depuis la mauvaise branche (seulement avec `git.auto_switch: false`) | `stable` ← `release/prod`, `dev` ← `release/dev` |
 | Dépôt sale | un artefact publié depuis du non-commité est introuvable ensuite |
 | Tag `v<version>` déjà posé sur un **autre** commit (ici ou sur GitHub) | cette version existe déjà : augmenter `MODVersion` |
 | Branche distante en avance (commits absents du poste) | le push serait refusé ; `git pull` d'abord — vérifié avant de construire |
@@ -238,6 +247,7 @@ depuis un autre poste est récupéré plutôt que recréé.
 
 | Clé (`git`) | Défaut | Effet |
 |---|---|---|
+| `auto_switch` | `true` | extrait la branche du canal, puis revient sur la branche de départ. `false` : refus si l'on n'y est pas |
 | `auto_tag` | `true` | crée `v<version>` après la construction. `false` : le tag doit exister (`require_tag`) |
 | `auto_push` | `true` | pousse branche + tag. `false` : la pause attend un push manuel |
 | `require_tag` / `require_pushed` | `true` | à `false` **avec** `auto_*` à `false` : contrôles désactivés, au prix de la traçabilité |
@@ -260,8 +270,8 @@ versions restent en place** : c'est ce qui donne un sens à la fenêtre.
 ## Première publication, dans cet ordre
 
 ```powershell
-# release/prod contient ce qu'il faut publier, tout est commité
-git checkout release/prod
+# release/prod contient ce qu'il faut publier, tout est commité ;
+# lancé depuis main, deploy bascule sur release/prod et revient ensuite
 tools\deploy.bat --init-api            # une fois : clé API (key_id dans deploy.json)
 tools\deploy.bat stable --dry-run      # tout valider : FTPS, API, git, encodage
 tools\deploy.bat stable                # tag + push + téléversement + déclaration

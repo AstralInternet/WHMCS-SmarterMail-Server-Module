@@ -23,6 +23,7 @@
         "activation.secret_enc : le secret de cette clé (sk_…), CHIFFRÉ par le secret de déploiement (PBKDF2 + AES-256 + HMAC). Ne pas le remplir à la main : une seule fois, tools\\deploy.bat --init-api (le vérifie auprès du serveur, puis l'écrit ici). La variable ASTRAL_API_SECRET, si elle est définie, l'emporte.",
         "",
         "git.branches : canal -> branche autorisée (\"\" = pas de contrôle).",
+        "git.auto_switch : lancé depuis une autre branche (main), deploy extrait la branche du canal, relance le deploy.ps1 de cette branche, puis revient sur la branche de départ, réussite ou échec (défaut true). Refuse avec des modifications non commitées ; signale les commits de la branche de départ absents de celle du canal (ils ne partent pas). false : refus si l'on n'est pas sur la bonne branche.",
         "git.require_clean : refuse de publier avec des modifications non commitées.",
         "git.auto_tag : après une construction réussie, crée le tag annoté v<version> sur le commit construit (défaut true). Le script ne commite jamais : il publie ce qui est commité.",
         "git.auto_push : pousse branche + tag ensemble (git push --atomic) avant tout téléversement (défaut true). Si le push échoue, ou à false : PAUSE, le temps de pousser à la main (Entrée = revérifier).",
@@ -73,6 +74,7 @@
             "current": ""
         },
         "require_clean": true,
+        "auto_switch": true,
         "auto_tag": true,
         "auto_push": true,
         "require_tag": true,

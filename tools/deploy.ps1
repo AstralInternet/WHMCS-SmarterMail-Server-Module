@@ -5,6 +5,9 @@
 .DESCRIPTION
     Appelé par tools\deploy.bat. Orchestre la chaîne complète :
 
+        branche du canal extraite au besoin (release/prod pour stable) ;
+        retour sur la branche de départ à la fin (git.auto_switch)
+             │
         secret -> mot de passe FTP -> connexion FTPS testée EN PREMIER
              │
         contrôles git (branche, dépôt propre, tag, état de GitHub)
@@ -45,7 +48,8 @@
     ─── CE QUE CE SCRIPT REFUSE ────────────────────────────────────────────
     • publier une archive « -SOURCE » (non encodée) — elle contient le code
       en clair ; la vendre reviendrait à offrir le produit ;
-    • publier un canal depuis la mauvaise branche git ;
+    • publier un canal depuis la mauvaise branche git (sans git.auto_switch),
+      ou changer de branche avec des modifications non commitées ;
     • publier avec un dépôt sale, ou une version dont le tag v<version>
       désigne déjà un autre commit (ici ou sur GitHub) ;
     • téléverser avant que commit ET tag soient sur GitHub (traçabilité) ;
@@ -174,6 +178,74 @@ if ($Curl -eq '') {
 
 Ok "config : $ConfigPath"
 Ok "produit : $product · canal : $Channel"
+if ($env:SMARTERMAIL_DEPLOY_SWITCHED) {
+    Note "branche du canal extraite automatiquement — retour sur « $env:SMARTERMAIL_DEPLOY_SWITCHED » à la fin"
+}
+
+# ─── git ──────────────────────────────────────────────────────────────────
+# Jamais d'invite de mot de passe dans la console : un git qui attend une
+# saisie derrière une entrée redirigée bloquerait le script. git échoue alors
+# franchement, et c'est la pause « poussez vous-même » qui prend le relais.
+# (Le gestionnaire d'identifiants de Windows peut encore ouvrir sa fenêtre.)
+$env:GIT_TERMINAL_PROMPT = '0'
+function Invoke-Git([string[]] $GitArgs) {
+    return Invoke-Native -FilePath 'git' -ArgumentList (@('-C', $RepoRoot) + $GitArgs)
+}
+function Get-GitWhy($r) { return (($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim() }
+
+# ════════════════════════════════════════════════════════════════════════════
+#  BRANCHE DU CANAL — bascule automatique (git.auto_switch), comme Toolbox
+# ════════════════════════════════════════════════════════════════════════════
+# Lancé depuis une autre branche (main), deploy extrait la branche du canal
+# (stable ← release/prod), relance LE deploy.ps1 DE CETTE BRANCHE — l'outil
+# et ce qu'il publie viennent ainsi du même commit — puis revient sur la
+# branche de départ, que la publication réussisse ou non. Avant le secret :
+# il n'est demandé qu'une fois, par le script relancé.
+$switchTo = ''
+if ($cfg.git -and $cfg.git.branches) { $switchTo = [string] $cfg.git.branches.$Channel }
+$autoSwitch = [bool] (Get-Cfg $cfg.git.auto_switch $true)
+if ($switchTo -ne '' -and $autoSwitch -and -not ($Check -or $Init -or $InitApi) -and -not $env:SMARTERMAIL_DEPLOY_SWITCHED) {
+    $startBranch = (Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).Out.Trim()
+    if ($startBranch -ne '' -and $startBranch -ne $switchTo) {
+        Say "Branche du canal · $switchTo"
+        $restore = $startBranch
+        if ($startBranch -eq 'HEAD') { $restore = (Invoke-Git @('rev-parse', 'HEAD')).Out.Trim() }   # HEAD détachée
+
+        $dirtyNow = (Invoke-Git @('status', '--porcelain')).Out.Trim()
+        if ($dirtyNow -ne '') {
+            Write-Host $dirtyNow
+            Die "modifications non commitées sur « $startBranch » : commitez-les ou rangez-les avant que deploy bascule sur « $switchTo »."
+        }
+        # Ce qui est sur la branche de départ sans être dans celle du canal ne
+        # part PAS : le dire, plutôt que de laisser croire que c'est publié.
+        if ($startBranch -ne 'HEAD' -and (Invoke-Git @('rev-parse', '-q', '--verify', "refs/heads/$switchTo")).ExitCode -eq 0) {
+            $n = (Invoke-Git @('rev-list', '--count', "$switchTo..$startBranch")).Out.Trim()
+            if ($n -match '^\d+$' -and [int] $n -gt 0) {
+                Warn2 "« $startBranch » a $n commit(s) absent(s) de « $switchTo » : ils ne seront PAS publiés (les fusionner d'abord s'ils doivent partir)."
+            }
+        }
+
+        $co = Invoke-Git @('checkout', '-q', $switchTo)
+        if ($co.ExitCode -ne 0) { Die "bascule sur « $switchTo » impossible : $(Get-GitWhy $co)" }
+        Ok "« $switchTo » extraite (depuis « $startBranch ») — son deploy.ps1 prend la suite"
+
+        $rc = 1
+        try {
+            $env:SMARTERMAIL_DEPLOY_SWITCHED = $startBranch
+            # Même PowerShell, même console : saisies masquées et pause du
+            # push fonctionnent dans le script relancé.
+            & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @Arguments
+            $rc = $LASTEXITCODE
+        } finally {
+            Remove-Item Env:SMARTERMAIL_DEPLOY_SWITCHED -ErrorAction SilentlyContinue
+            Say "Retour sur « $startBranch »"
+            $back = Invoke-Git @('checkout', '-q', $restore)
+            if ($back.ExitCode -eq 0) { Ok "« $startBranch » extraite de nouveau" }
+            else { Warn2 "retour impossible : $(Get-GitWhy $back) — à faire à la main : git checkout $startBranch" }
+        }
+        exit $rc
+    }
+}
 
 function Resolve-Template([string] $Tpl, [string] $Ch, [string] $File) {
     return $Tpl.Replace('{product}', $product).Replace('{channel}', $Ch).Replace('{file}', $File)
@@ -695,16 +767,6 @@ if ($Check) {
 # ════════════════════════════════════════════════════════════════════════════
 Say 'Contrôles git'
 
-# Jamais d'invite de mot de passe dans la console : un git qui attend une
-# saisie derrière une entrée redirigée bloquerait le script. git échoue alors
-# franchement, et c'est la pause « poussez vous-même » qui prend le relais.
-# (Le gestionnaire d'identifiants de Windows peut encore ouvrir sa fenêtre.)
-$env:GIT_TERMINAL_PROMPT = '0'
-function Invoke-Git([string[]] $GitArgs) {
-    return Invoke-Native -FilePath 'git' -ArgumentList (@('-C', $RepoRoot) + $GitArgs)
-}
-function Get-GitWhy($r) { return (($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim() }
-
 $headSha = (Invoke-Git @('rev-parse', 'HEAD')).Out.Trim()
 if ($headSha -notmatch '^[0-9a-f]{40}$') { Die "$RepoRoot n'est pas un dépôt git utilisable (git introuvable ?)." }
 $branch = (Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).Out.Trim()
@@ -716,7 +778,7 @@ if ($cfg.git -and $cfg.git.branches) { $expected = [string] $cfg.git.branches.$C
 
 if (-not [string]::IsNullOrWhiteSpace($expected)) {
     if ($branch -ne $expected) {
-        Die "Le canal « $Channel » se publie depuis « $expected », or vous êtes sur « $branch »."
+        Die "Le canal « $Channel » se publie depuis « $expected », or vous êtes sur « $branch » (git.auto_switch désactivé : git checkout $expected)."
     }
     Ok "branche $branch (attendue pour $Channel)"
 } else {
