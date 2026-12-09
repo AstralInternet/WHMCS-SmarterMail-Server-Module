@@ -23,6 +23,9 @@
     pouvoir traduire et adapter sa présentation. Ce sont aussi les fichiers
     qu'un client peut lire : d'où l'analyse de fuites ci-dessous.
 
+    Documentation : PAS livrée. Un README.md court, à la racine de l'archive,
+    renvoie à https://docs.astral360.com/whmcs-smartermail/ (en, fr).
+
 .PARAMETER PhpTarget
     Version PHP MINIMALE supportée (défaut 8.1). Les encodages en découlent
     (voir $EncodingsFor) : 8.1 → bundle 8.1 + 8.2, soit PHP 8.1 à 8.4 dans
@@ -113,10 +116,11 @@ $Shipped = @(
     @{ Dir = 'modules/servers/smartermail/templates';      Filter = '*.css';                    Mode = 'clear';  Required = $true }
     @{ Dir = 'modules/servers/smartermail/templates';      Filter = '*.js';                     Mode = 'clear';  Required = $true }
 
-    # ── Documentation client ──
-    @{ Dir = 'documentation';                              Filter = 'module.json';              Mode = 'clear';  Required = $false }
-    @{ Dir = 'documentation/fr';                           Filter = '*';                        Mode = 'clear';  Required = $false }
-    @{ Dir = 'documentation/en';                           Filter = '*';                        Mode = 'clear';  Required = $false }
+    # ── Lisez-moi : renvoie à la documentation en ligne, rien de plus ──
+    # La documentation elle-même n'est PAS livrée (voir $MustNotShip) : elle
+    # vit sur docs.astral360.com, toujours à jour — une copie dans l'archive
+    # vieillirait chez le client dès la version suivante.
+    @{ Dir = '.';                                          Filter = 'README.md';                Mode = 'clear';  Required = $true }
 )
 
 # Fichiers dont l'ABSENCE de l'archive est vérifiée explicitement : ce sont les
@@ -127,6 +131,7 @@ $MustNotShip = @(
     'AUDIT_COMPLET_smartermail.md',    # audit interne
     'CHECKLIST_TEST_bac_a_sable.md',   # procédures internes
     'FEATURE_REQUEST.md',              # feuille de route interne
+    'documentation',                   # source de docs.astral360.com : en ligne seulement
     'tools',                           # diagnostics et bancs d'essai internes
     '.claude',
     '.git',
@@ -139,14 +144,9 @@ $MustNotShip = @(
 #          protection reste la liste blanche.
 $LeakFatal = @('virtu-ose', 'prisme2s', 'lsyc', 'harbour\.master')
 # AVIS : l'infrastructure d'Astral. Le module se vend à des concurrents : ses
-#        noms d'hôtes n'ont rien à faire dans des fichiers lisibles — la
-#        documentation comprise, dont les exemples utilisent example.com.
+#        noms d'hôtes n'ont rien à faire dans des fichiers lisibles.
+#        (docs.astral360.com, la documentation publique, n'en fait pas partie.)
 $LeakWarn = @('astralinternet\.com', 'hosting-management\.com', 'mail2\.')
-# Toléré : le lien de l'ÉDITEUR vers son site PUBLIC (« Par Astral Internet
-# inc. » en tête du README) — la signature du produit, pas l'infrastructure.
-# Retiré du texte avant l'analyse des AVIS ; tout autre nom d'hôte d'Astral
-# (mail.…, sous-domaine, adresse courriel) reste signalé.
-$LeakAllow = @('https://www\.astralinternet\.com(?![\w.-])')
 
 # ════════════════════════════════════════════════════════════════════════════
 #  2. VERSION — source de vérité unique
@@ -342,10 +342,8 @@ foreach ($f in @($files | Where-Object { $_.Mode -eq 'clear' })) {
     foreach ($p in $LeakFatal) {
         if ($text -match $p) { $fatal += "$($f.Rel) contient « $p »" }
     }
-    $scan = $text
-    foreach ($a in $LeakAllow) { $scan = $scan -replace $a, '' }
     foreach ($p in $LeakWarn) {
-        if ($scan -match $p) { $warn += "$($f.Rel) contient « $p »" }
+        if ($text -match $p) { $warn += "$($f.Rel) contient « $p »" }
     }
 }
 

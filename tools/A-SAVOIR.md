@@ -189,9 +189,10 @@ PowerShell (PSReadLine 2.0 de ce poste garde l'historique sur disque).
 3. **Dépôt `Activation-Server` entièrement non commité**, alors que son code
    **tourne déjà en production**. En cas de retour arrière, aucune référence git.
 4. **Noms d'Astral chez l'acheteur** (un hébergeur concurrent) — la
-   documentation est corrigée (2026-12-09 : exemples en `example.com` ; seul
-   reste le lien de l'éditeur vers `https://www.astralinternet.com` en tête du
-   README, toléré par l'analyse de fuites de `package.ps1`). Reste
+   documentation n'est plus livrée (décision du propriétaire, 2026-12-09) :
+   l'archive ne porte qu'un `README.md` (racine du dépôt) qui renvoie à
+   `https://docs.astral360.com/whmcs-smartermail/` (en, fr) ; `documentation/`
+   reste la source du site et figure dans `$MustNotShip`. Reste
    `_sm_defaultNameservers()`, qui propose les NS d'Astral par défaut dans
    l'onglet pré-sélectionné du guide DNS (code encodé, donc hors analyse).
 
