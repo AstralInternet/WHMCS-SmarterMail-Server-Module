@@ -186,10 +186,12 @@ PowerShell (PSReadLine 2.0 de ce poste garde l'historique sur disque).
    autorisé explicitement. Demander avant.
 3. **Dépôt `Activation-Server` entièrement non commité**, alors que son code
    **tourne déjà en production**. En cas de retour arrière, aucune référence git.
-4. **Documentation client** — `documentation/*.md` cite `astralinternet.com` et
-   `dmarc-reports@astralinternet.com` en exemples ; `_sm_defaultNameservers()`
-   propose les NS d'Astral par défaut. L'acheteur est un hébergeur concurrent.
-   Signalé par l'analyse de fuites de `package.ps1` (avertissement, pas erreur).
+4. **Noms d'Astral chez l'acheteur** (un hébergeur concurrent) — la
+   documentation est corrigée (2026-12-09 : exemples en `example.com` ; seul
+   reste le lien de l'éditeur vers `https://www.astralinternet.com` en tête du
+   README, toléré par l'analyse de fuites de `package.ps1`). Reste
+   `_sm_defaultNameservers()`, qui propose les NS d'Astral par défaut dans
+   l'onglet pré-sélectionné du guide DNS (code encodé, donc hors analyse).
 
 ---
 

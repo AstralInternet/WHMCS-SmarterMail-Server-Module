@@ -139,9 +139,14 @@ $MustNotShip = @(
 #          protection reste la liste blanche.
 $LeakFatal = @('virtu-ose', 'prisme2s', 'lsyc', 'harbour\.master')
 # AVIS : l'infrastructure d'Astral. Le module se vend à des concurrents : ses
-#        noms d'hôtes n'ont rien à faire dans des fichiers lisibles. Toléré
-#        dans la documentation (exemples assumés), signalé ailleurs.
+#        noms d'hôtes n'ont rien à faire dans des fichiers lisibles — la
+#        documentation comprise, dont les exemples utilisent example.com.
 $LeakWarn = @('astralinternet\.com', 'hosting-management\.com', 'mail2\.')
+# Toléré : le lien de l'ÉDITEUR vers son site PUBLIC (« Par Astral Internet
+# inc. » en tête du README) — la signature du produit, pas l'infrastructure.
+# Retiré du texte avant l'analyse des AVIS ; tout autre nom d'hôte d'Astral
+# (mail.…, sous-domaine, adresse courriel) reste signalé.
+$LeakAllow = @('https://www\.astralinternet\.com(?![\w.-])')
 
 # ════════════════════════════════════════════════════════════════════════════
 #  2. VERSION — source de vérité unique
@@ -337,8 +342,10 @@ foreach ($f in @($files | Where-Object { $_.Mode -eq 'clear' })) {
     foreach ($p in $LeakFatal) {
         if ($text -match $p) { $fatal += "$($f.Rel) contient « $p »" }
     }
+    $scan = $text
+    foreach ($a in $LeakAllow) { $scan = $scan -replace $a, '' }
     foreach ($p in $LeakWarn) {
-        if ($text -match $p) { $warn += "$($f.Rel) contient « $p »" }
+        if ($scan -match $p) { $warn += "$($f.Rel) contient « $p »" }
     }
 }
 

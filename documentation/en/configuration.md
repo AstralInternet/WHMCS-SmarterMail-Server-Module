@@ -122,7 +122,7 @@ The dashboard verifies two records so Outlook / Apple Mail auto-configure:
 
 | # | Setting | Type | Default | What it does — and the implication |
 |---|---|---|---|---|
-| 19 | **Expected Autodiscover host** | text | *(blank)* | Target expected for `autodiscover.{domain}` (CNAME/A). *Implication:* **blank → falls back to the WHMCS server Hostname.** Override only when Autodiscover should point at a different name than the server hostname (e.g. a dedicated `mail.astralinternet.com`). |
+| 19 | **Expected Autodiscover host** | text | *(blank)* | Target expected for `autodiscover.{domain}` (CNAME/A). *Implication:* **blank → falls back to the WHMCS server Hostname.** Override only when Autodiscover should point at a different name than the server hostname (e.g. a dedicated `mail.example.com`). |
 | 20 | **Autodiscover SRV target** | text | *(blank)* | Target expected for the `_autodiscover._tcp.{domain}` SRV (port 443 is forced). *Implication:* blank → falls back to the WHMCS server Hostname. |
 
 ---
@@ -132,7 +132,7 @@ The dashboard verifies two records so Outlook / Apple Mail auto-configure:
 | # | Setting | Type | Default | What it does — and the implication |
 |---|---|---|---|---|
 | 21 | **Check DMARC** | yes/no | *(off unless set)* | Shows the DMARC mini-card and checks the `_dmarc.{domain}` TXT record. *Implication:* turn **off** for products where DMARC compliance is out of scope — the card isn't shown and a missing DMARC won't flag the customer as having a problem. |
-| 22 | **Suggested DMARC RUA** | text | *(blank)* | Address pre-filled in the "Send Aggregate Reports To" field of the DMARC generator. The customer can edit it before copying. E.g. `dmarc-reports@astralinternet.com`. |
+| 22 | **Suggested DMARC RUA** | text | *(blank)* | Address pre-filled in the "Send Aggregate Reports To" field of the DMARC generator. The customer can edit it before copying. E.g. `dmarc-reports@example.com`. |
 | 23 | **Suggested DMARC policy** | dropdown (`none` / `quarantine` / `reject`) | `none` | Policy pre-selected in the DMARC generator. *Implication:* **`none`** = observation only (safest to start); **`quarantine`** = suspicious mail goes to spam; **`reject`** = blocked outright. Start at `none` and tighten once reports look clean. |
 
 ---

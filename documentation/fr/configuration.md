@@ -122,7 +122,7 @@ Le tableau de bord vérifie deux enregistrements pour qu'Outlook / Apple Mail s'
 
 | # | Option | Type | Défaut | Ce qu'elle fait — et l'implication |
 |---|---|---|---|---|
-| 19 | **Hôte Autodiscover attendu** | text | *(vide)* | Cible attendue pour `autodiscover.{domaine}` (CNAME/A). *Implication :* **vide → retombe sur le Hostname du serveur WHMCS.** N'overridez que si l'Autodiscover doit pointer sur un nom différent du hostname du serveur (ex. un `mail.astralinternet.com` dédié). |
+| 19 | **Hôte Autodiscover attendu** | text | *(vide)* | Cible attendue pour `autodiscover.{domaine}` (CNAME/A). *Implication :* **vide → retombe sur le Hostname du serveur WHMCS.** N'overridez que si l'Autodiscover doit pointer sur un nom différent du hostname du serveur (ex. un `mail.example.com` dédié). |
 | 20 | **Cible SRV Autodiscover** | text | *(vide)* | Cible attendue pour le SRV `_autodiscover._tcp.{domaine}` (port 443 forcé). *Implication :* vide → retombe sur le Hostname du serveur WHMCS. |
 
 ---
@@ -132,7 +132,7 @@ Le tableau de bord vérifie deux enregistrements pour qu'Outlook / Apple Mail s'
 | # | Option | Type | Défaut | Ce qu'elle fait — et l'implication |
 |---|---|---|---|---|
 | 21 | **Vérifier DMARC** | oui/non | *(désactivé sauf si réglé)* | Affiche la mini-carte DMARC et vérifie l'enregistrement TXT `_dmarc.{domaine}`. *Implication :* mettez **non** pour les produits où la conformité DMARC est hors périmètre — la carte n'est pas affichée et un DMARC manquant ne marque pas le client comme problématique. |
-| 22 | **RUA DMARC suggéré** | text | *(vide)* | Adresse pré-remplie dans le champ « Send Aggregate Reports To » du générateur DMARC. Le client peut la modifier avant de copier. Ex. `dmarc-reports@astralinternet.com`. |
+| 22 | **RUA DMARC suggéré** | text | *(vide)* | Adresse pré-remplie dans le champ « Send Aggregate Reports To » du générateur DMARC. Le client peut la modifier avant de copier. Ex. `dmarc-reports@example.com`. |
 | 23 | **Politique DMARC suggérée** | liste (`none` / `quarantine` / `reject`) | `none` | Politique pré-sélectionnée dans le générateur DMARC. *Implication :* **`none`** = observation seulement (le plus sûr pour démarrer) ; **`quarantine`** = le courrier suspect va au spam ; **`reject`** = bloqué d'emblée. Démarrez à `none` et resserrez une fois les rapports propres. |
 
 ---
