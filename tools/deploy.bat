@@ -5,8 +5,8 @@ rem  (encodage ionCube -> construction -> verification -> envoi + release)
 rem
 rem  Usage :
 rem    tools\deploy.bat                    publie le canal stable (depuis n'importe
-rem                                        quelle branche : bascule sur release/prod,
-rem                                        puis revient)
+rem                                        quelle branche : met release/prod a jour
+rem                                        depuis GitHub, y bascule, puis revient)
 rem    tools\deploy.bat stable             idem, explicite
 rem    tools\deploy.bat dev                publie le canal dev
 rem    tools\deploy.bat stable --dry-run   tout sauf l'envoi et la release

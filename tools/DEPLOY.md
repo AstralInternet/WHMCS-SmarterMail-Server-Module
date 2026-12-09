@@ -24,11 +24,21 @@ refuse de basculer avec des modifications non commitées, et signale les commits
 de `main` absents de `release/prod` : **ils ne partent pas** tant qu'ils n'y
 sont pas fusionnés. `git.auto_switch: false` rétablit le refus simple.
 
+**Toujours la dernière version de GitHub.** Avant tout le reste, deploy fait un
+`git fetch` puis une **avance rapide** de la branche du canal : ce qui est
+construit, et comparé à ce qui est déjà en ligne, est ce qui est sur GitHub —
+même si un autre poste a poussé entre-temps. Jamais de fusion : si ce poste et
+GitHub ont divergé, deploy refuse et vous laisse réconcilier. La branche de
+départ (`main`) n'est pas touchée. `--offline` ne consulte pas GitHub ;
+`git.auto_pull: false` désactive la mise à jour, et un poste en retard est alors
+refusé en publication réelle.
+
 ---
 
 ## Ce que fait la chaîne
 
 ```
+git fetch ───────► branche du canal avancée sur GitHub (avance rapide seulement)
 secret ──PBKDF2──► mot de passe FTP ──► connexion FTPS testée EN PREMIER
                                          (une faute de frappe coûte 1 s, pas un encodage)
 contrôles git ───► branche du canal, dépôt propre, tag v<version> libre, GitHub
@@ -196,7 +206,8 @@ sha256 du corps).
 | Canal publié depuis la mauvaise branche (seulement avec `git.auto_switch: false`) | `stable` ← `release/prod`, `dev` ← `release/dev` |
 | Dépôt sale | un artefact publié depuis du non-commité est introuvable ensuite |
 | Tag `v<version>` déjà posé sur un **autre** commit (ici ou sur GitHub) | cette version existe déjà : augmenter `MODVersion` |
-| Branche distante en avance (commits absents du poste) | le push serait refusé ; `git pull` d'abord — vérifié avant de construire |
+| Branche du canal et GitHub **divergents** (commits propres de chaque côté) | deploy n'avance que par avance rapide, il ne fusionne jamais à votre place : réconcilier (`git pull`) — vérifié avant de construire |
+| Poste **en retard** sur GitHub (seulement avec `git.auto_pull: false`) | la version construite serait périmée — vérifié avant de construire |
 | Téléversement avant que commit **et** tag soient sur GitHub | la traçabilité ne doit pas dépendre du disque de ce poste |
 | Aucune clé API utilisable (ni `secret_enc`, ni `ASTRAL_API_SECRET`), clé indéchiffrable, ou signature refusée | la version serait en ligne mais jamais déclarée |
 | Archive qui ne se charge pas sous un Loader configuré | elle casserait chez le client |
@@ -247,6 +258,7 @@ depuis un autre poste est récupéré plutôt que recréé.
 
 | Clé (`git`) | Défaut | Effet |
 |---|---|---|
+| `auto_pull` | `true` | `git fetch` puis avance rapide de la branche du canal, avant tout. Divergence : refus. `false` : poste en retard refusé en publication réelle |
 | `auto_switch` | `true` | extrait la branche du canal, puis revient sur la branche de départ. `false` : refus si l'on n'y est pas |
 | `auto_tag` | `true` | crée `v<version>` après la construction. `false` : le tag doit exister (`require_tag`) |
 | `auto_push` | `true` | pousse branche + tag. `false` : la pause attend un push manuel |
@@ -309,6 +321,15 @@ de l'allowlist de la clé ; le journal Laravel du serveur indique laquelle.
 **« Le tag v… existe déjà … sur ce poste »** — reste d'un essai abandonné avant
 le push, sur un commit depuis modifié. Jamais publié : `git tag -d v<version>`.
 Sinon, augmenter `MODVersion`.
+
+**« release/prod et origin/release/prod ont divergé »** — un commit fait sur ce
+poste directement dans `release/prod` alors qu'un autre a été poussé sur GitHub.
+deploy ne choisit pas : `git checkout release/prod`, `git pull origin release/prod`
+(résoudre s'il y a conflit), puis relancer.
+
+**« … de retard sur origin, et des modifications non commitées empêchent de la
+mettre à jour »** — vous êtes sur la branche du canal avec des fichiers
+modifiés : les commiter ou les ranger (`git stash`), puis relancer.
 
 **Le push échoue à chaque fois** — vérifier que `git push` fonctionne dans un
 terminal (le gestionnaire d'identifiants de Windows peut demander de se

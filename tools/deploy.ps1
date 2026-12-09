@@ -5,6 +5,7 @@
 .DESCRIPTION
     Appelé par tools\deploy.bat. Orchestre la chaîne complète :
 
+        git fetch + avance rapide de la branche du canal (git.auto_pull)
         branche du canal extraite au besoin (release/prod pour stable) ;
         retour sur la branche de départ à la fin (git.auto_switch)
              │
@@ -50,6 +51,8 @@
       en clair ; la vendre reviendrait à offrir le produit ;
     • publier un canal depuis la mauvaise branche git (sans git.auto_switch),
       ou changer de branche avec des modifications non commitées ;
+    • publier quand ce poste et GitHub ont divergé sur la branche du canal
+      (en retard seulement : le script la met à jour lui-même) ;
     • publier avec un dépôt sale, ou une version dont le tag v<version>
       désigne déjà un autre commit (ici ou sur GitHub) ;
     • téléverser avant que commit ET tag soient sur GitHub (traçabilité) ;
@@ -193,6 +196,107 @@ function Invoke-Git([string[]] $GitArgs) {
 }
 function Get-GitWhy($r) { return (($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim() }
 
+$gitRemote = [string] (Get-Cfg $cfg.git.remote 'origin')
+$switchTo = ''
+if ($cfg.git -and $cfg.git.branches) { $switchTo = [string] $cfg.git.branches.$Channel }
+$gitTaskOnly = $Check -or $Init -or $InitApi   # aucune construction : git n'a rien à faire
+
+# ════════════════════════════════════════════════════════════════════════════
+#  MISE À JOUR — la branche du canal rattrape GitHub (git.auto_pull)
+# ════════════════════════════════════════════════════════════════════════════
+# Avant de lire la version et de la comparer à ce qui est en ligne : un poste
+# en retard sur GitHub construirait une version périmée — ou la croirait déjà
+# publiée. D'où git fetch, puis AVANCE RAPIDE de la branche du canal, jamais
+# une fusion : si ce poste et GitHub ont divergé, c'est à vous de trancher.
+#
+# Branche du canal non extraite (lancé depuis main) : sa référence avance sans
+# toucher à l'arbre de travail, puis la bascule ci-dessous l'extrait à jour.
+# Branche extraite : git merge --ff-only, puis le script se RELANCE — son
+# deploy.ps1 vient peut-être de changer, et l'outil doit venir du même commit
+# que ce qu'il publie. Toujours avant le secret : il n'est demandé qu'une fois.
+$autoPull = [bool] (Get-Cfg $cfg.git.auto_pull $true)
+$pullBranch = $switchTo
+if ($pullBranch -eq '') {
+    $pullBranch = (Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).Out.Trim()
+    if ($pullBranch -eq 'HEAD') { $pullBranch = '' }   # HEAD détachée : rien à mettre à jour
+}
+$pullDone = $false
+if ($autoPull -and $pullBranch -ne '' -and -not $gitTaskOnly -and -not $env:SMARTERMAIL_DEPLOY_PULLED) {
+    $pullDone = $true
+    Say "Mise à jour depuis $gitRemote · $pullBranch"
+    if ($Offline) {
+        Note "hors ligne : $gitRemote non consulté — « $pullBranch » construite telle qu'elle est sur ce poste."
+    } else {
+        $f = Invoke-Git @('fetch', '--quiet', $gitRemote, "+refs/heads/${pullBranch}:refs/remotes/$gitRemote/$pullBranch")
+        # Échec : branche jamais poussée (rien à récupérer), ou vraie panne ?
+        $absent = $f.ExitCode -ne 0 -and (Invoke-Git @('ls-remote', '--exit-code', $gitRemote, "refs/heads/$pullBranch")).ExitCode -eq 2
+        if ($absent) {
+            Note "« $pullBranch » absente de $gitRemote — rien à récupérer (elle y sera poussée)"
+        } elseif ($f.ExitCode -ne 0) {
+            $why = "git fetch $gitRemote $pullBranch impossible : $(Get-GitWhy $f)"
+            if (-not $DryRun) { Die "$why — rien n'a été construit." }
+            Warn2 "$why — « $pullBranch » non mise à jour."
+        } else {
+            $remoteSha = (Invoke-Git @('rev-parse', '-q', '--verify', "refs/remotes/$gitRemote/$pullBranch^{commit}")).Out.Trim()
+            $localSha = (Invoke-Git @('rev-parse', '-q', '--verify', "refs/heads/$pullBranch^{commit}")).Out.Trim()
+            $here = (Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).Out.Trim()
+            $behind = 0; $ahead = 0
+            if ($localSha -ne '') {
+                $lr = (Invoke-Git @('rev-list', '--left-right', '--count', "$localSha...$remoteSha")).Out.Trim() -split '\s+'
+                if ($lr.Count -eq 2) { $ahead = [int] $lr[0]; $behind = [int] $lr[1] }
+            }
+            $remoteShort = $remoteSha.Substring(0, 7)
+
+            if ($localSha -eq '') {
+                Ok "« $pullBranch » absente de ce poste — créée depuis $gitRemote/$pullBranch ($remoteShort)"
+            } elseif ($behind -eq 0 -and $ahead -eq 0) {
+                Ok "« $pullBranch » à jour ($remoteShort, comme $gitRemote)"
+            } elseif ($behind -eq 0) {
+                Ok "« $pullBranch » en avance de $ahead commit(s) sur $gitRemote — rien à récupérer"
+            } elseif ($ahead -gt 0) {
+                Write-Host ''
+                Write-Host "  « $pullBranch » et $gitRemote/$pullBranch ont divergé : $ahead commit(s) seulement ici, $behind seulement sur $gitRemote." -ForegroundColor Red
+                Write-Host '  deploy ne fusionne pas à votre place. Réconciliez, puis relancez :'
+                Write-Host ''
+                Write-Host "    git checkout $pullBranch"
+                Write-Host "    git pull $gitRemote $pullBranch"
+                Write-Host ''
+                Write-Host "  Rien n'a été construit." -ForegroundColor DarkGray
+                exit 1
+            } else {
+                $localShort = $localSha.Substring(0, 7)
+                if ($here -eq $pullBranch) {
+                    $dirtyNow = (Invoke-Git @('status', '--porcelain')).Out.Trim()
+                    if ($dirtyNow -ne '') {
+                        Write-Host $dirtyNow
+                        Die "« $pullBranch » a $behind commit(s) de retard sur $gitRemote, et des modifications non commitées empêchent de la mettre à jour."
+                    }
+                    $m = Invoke-Git @('merge', '--ff-only', '--quiet', "refs/remotes/$gitRemote/$pullBranch")
+                    if ($m.ExitCode -ne 0) { Die "avance rapide de « $pullBranch » impossible : $(Get-GitWhy $m)" }
+                } else {
+                    # Ancienne valeur exigée : si la branche a bougé entre-temps, refus.
+                    $u = Invoke-Git @('update-ref', "refs/heads/$pullBranch", $remoteSha, $localSha)
+                    if ($u.ExitCode -ne 0) { Die "mise à jour de « $pullBranch » impossible : $(Get-GitWhy $u)" }
+                }
+                Ok "« $pullBranch » avancée de $behind commit(s) : $localShort → $remoteShort ($gitRemote/$pullBranch)"
+
+                if ($here -eq $pullBranch) {
+                    Ok 'deploy.ps1 relancé depuis la version à jour'
+                    $rc = 1
+                    try {
+                        $env:SMARTERMAIL_DEPLOY_PULLED = '1'
+                        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @Arguments
+                        $rc = $LASTEXITCODE
+                    } finally {
+                        Remove-Item Env:SMARTERMAIL_DEPLOY_PULLED -ErrorAction SilentlyContinue
+                    }
+                    exit $rc
+                }
+            }
+        }
+    }
+}
+
 # ════════════════════════════════════════════════════════════════════════════
 #  BRANCHE DU CANAL — bascule automatique (git.auto_switch), comme Toolbox
 # ════════════════════════════════════════════════════════════════════════════
@@ -201,8 +305,6 @@ function Get-GitWhy($r) { return (($r.Out + ' ' + $r.Err) -replace '\s+', ' ').T
 # et ce qu'il publie viennent ainsi du même commit — puis revient sur la
 # branche de départ, que la publication réussisse ou non. Avant le secret :
 # il n'est demandé qu'une fois, par le script relancé.
-$switchTo = ''
-if ($cfg.git -and $cfg.git.branches) { $switchTo = [string] $cfg.git.branches.$Channel }
 $autoSwitch = [bool] (Get-Cfg $cfg.git.auto_switch $true)
 if ($switchTo -ne '' -and $autoSwitch -and -not ($Check -or $Init -or $InitApi) -and -not $env:SMARTERMAIL_DEPLOY_SWITCHED) {
     $startBranch = (Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).Out.Trim()
@@ -232,12 +334,15 @@ if ($switchTo -ne '' -and $autoSwitch -and -not ($Check -or $Init -or $InitApi) 
         $rc = 1
         try {
             $env:SMARTERMAIL_DEPLOY_SWITCHED = $startBranch
+            # Branche déjà mise à jour ci-dessus : pas de second fetch.
+            if ($pullDone) { $env:SMARTERMAIL_DEPLOY_PULLED = '1' }
             # Même PowerShell, même console : saisies masquées et pause du
             # push fonctionnent dans le script relancé.
             & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @Arguments
             $rc = $LASTEXITCODE
         } finally {
             Remove-Item Env:SMARTERMAIL_DEPLOY_SWITCHED -ErrorAction SilentlyContinue
+            Remove-Item Env:SMARTERMAIL_DEPLOY_PULLED -ErrorAction SilentlyContinue
             Say "Retour sur « $startBranch »"
             $back = Invoke-Git @('checkout', '-q', $restore)
             if ($back.ExitCode -eq 0) { Ok "« $startBranch » extraite de nouveau" }
@@ -812,7 +917,6 @@ Ok "version $version"
 # — après une construction réussie, avant tout téléversement : un échec de
 # construction ne laisse aucun tag désignant une version jamais publiée, et
 # aucune archive ne devient téléchargeable sans que son source soit sur GitHub.
-$gitRemote = [string] (Get-Cfg $cfg.git.remote 'origin')
 $autoTag = [bool] (Get-Cfg $cfg.git.auto_tag $true)
 $autoPush = [bool] (Get-Cfg $cfg.git.auto_push $true)
 $wantTag = $autoTag -or [bool] $cfg.git.require_tag
@@ -914,7 +1018,19 @@ if ($tagLocal -ne '') {
 
 if ($remoteState) {
     $how = $(if ($autoPush) { 'poussé automatiquement avant le téléversement' } else { 'à pousser : le script attendra avant le téléversement' })
-    if ($remoteState.HeadPushed) {
+    # En RETARD sur le distant (le commit y est, mais d'autres l'ont suivi) :
+    # ce serait une version périmée. Ne survient qu'avec git.auto_pull
+    # désactivé, ou si GitHub a bougé depuis la mise à jour du début.
+    $late = 0
+    if ($remoteState.HeadPushed -and $remoteState.Branch -ne $headSha) {
+        $n = (Invoke-Git @('rev-list', '--count', "$headSha..$($remoteState.Branch)")).Out.Trim()
+        if ($n -match '^\d+$') { $late = [int] $n }
+    }
+    if ($late -gt 0) {
+        $why = "$gitRemote/$branch a $late commit(s) de plus que ce poste : la version construite serait PÉRIMÉE"
+        if (-not $DryRun) { Die "$why. Mettez la branche à jour (git pull, ou git.auto_pull = true), puis relancez. Rien n'a été construit." }
+        Warn2 "$why — en publication réelle : refus."
+    } elseif ($remoteState.HeadPushed) {
         Ok "commit $commit présent sur $gitRemote/$branch"
     } elseif (-not $remoteState.FastForward) {
         Die "$gitRemote/$branch contient des commits absents de ce poste : récupérez-les (git pull), puis relancez. Rien n'a été construit."
