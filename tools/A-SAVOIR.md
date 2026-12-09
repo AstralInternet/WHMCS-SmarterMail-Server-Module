@@ -17,10 +17,11 @@
 | Module encodé sous **PHP 8.1 et 8.2** | ❌ aucun PHP 8.1/8.2 sur ce poste (l'encodage 8.1 n'est donc prouvé que par l'encodeur) |
 | `deploy.ps1` — FTPS, `--init`, `--check`, refus, relecture, HMAC | ✅ contre un curl simulé (scénarios : mauvais secret, envoi neuf, doublon, `--force`, renommage refusé, transfert corrompu, 401, archive exposée) ; signature HMAC vérifiée avec le code exact de `VerifyHmacSignature` |
 | **Tag + push automatiques** (`git.auto_tag`, `git.auto_push`) | ✅ 2026-12-08 contre un dépôt nu local + curl simulé : tag annoté créé après la construction, `push --atomic` branche + tag, relance qui reprend, refus (tag sur un autre commit ici / sur le distant, branche distante en avance, push refusé sans console). ⚠️ La **pause interactive** (Entrée / A) n'a pas été jouée dans une vraie console. Push non interactif vers GitHub vérifié (`--dry-run`) sur ce poste |
+| Clé API chiffrée (`--init-api`, `activation.secret_enc`) | ✅ 2026-12-09 contre curl simulé : clé refusée (401) → rien écrit ; acceptée → chiffrée, aucune trace en clair ; publication, `--dry-run` et `--check` la déchiffrent (signatures validées par le code de `VerifyHmacSignature`) ; valeur altérée → avertissement en essai, refus en publication ; `ASTRAL_API_SECRET` l'emporte. Saisie masquée non jouée dans une vraie console |
 | Dérivation du mot de passe FTP | ✅ identique au caractère près à `derive_password()` de Toolbox |
 | **Compte FTP réel `sm_whmcs-deploy@`** + `--check` réel | ✅ 2026-12-08 — FTPS, certificat, envoi / renommage / relecture / suppression sur web17, compte confiné à `release/whmcs-smartermail` (racine : `dev/`, `stable/`). Un premier essai enraciné sur le sous-domaine a montré le piège : deploy refuse désormais une racine contenant `config.php` + `public/` (sauf `remote_path` en `release/…`) ou `d.php` (webroot, toujours) |
 | Téléversement réel + déclaration de release | ❌ jamais fait |
-| Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1`. deploy fait un `GET` de contrôle avant de construire : `401`/`403` arrête tout ; une autre réponse (route de lecture absente) n'est qu'un avertissement |
+| Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1`. deploy fait un `GET` de contrôle avant de construire : `401`/`403` arrête tout ; une autre réponse (route de lecture absente) n'est qu'un avertissement. ✅ 2026-12-09 : clé dédiée `smartermail-deploy` (IP `104.254.180.19`) acceptée par la production, `GET /api/v1/admin/releases?product=whmcs-smartermail` → `200`. Le `POST` reste à éprouver à la première publication |
 | Chaîne CDN (grant → fichier) | ✅ validée à la main : `200` / `403` falsifié / `404` absent |
 | Bout-en-bout WHMCS (clé → badge → refus hors fenêtre) | ❌ pas fait |
 | Hook `AfterModuleRenew` en vrai WHMCS | ❌ pas fait |
@@ -162,6 +163,15 @@ vérification par grant forgé (SSH) reste possible en option (`verify_ssh`).
 **Bundle ionCube 8.1 + 8.2, génération legacy**, une seule archive
 `-php81` pour PHP 8.1 à 8.5. Un encodage 8.1 seul ne tourne que sur 8.1.
 
+**Clé API Admin dédiée, rangée chiffrée dans `deploy.json`** (décision du
+propriétaire, 2026-12-09 : elle doit survivre aux redémarrages et aux
+sessions). Clé propre au déploiement (IP de ce poste), pas `whmcs-prod`.
+`--init-api` la vérifie puis l'écrit dans `activation.secret_enc`, chiffrée par
+le secret de déploiement (PBKDF2 sel propre → AES-256-CBC + HMAC-SHA256) : un
+seul secret à saisir par publication, comme avant, et rien d'utilisable sur
+disque sans lui. Le secret ne s'écrit jamais en clair sur une ligne de commande
+PowerShell (PSReadLine 2.0 de ce poste garde l'historique sur disque).
+
 ---
 
 ## 5. Questions ouvertes
@@ -203,9 +213,9 @@ vérification par grant forgé (SSH) reste possible en option (`verify_ssh`).
 # 1. une fois : deploy.json privé, puis le compte FTP
 tools\deploy.bat --init        # affiche le mot de passe à saisir dans cPanel
 tools\deploy.bat --check       # connexion FTPS + ce que voit le compte
+tools\deploy.bat --init-api    # clé API dédiée (backend → Clés API), chiffrée dans deploy.json
 # 2. publier ce qui est commité (le script tague v<version> et pousse lui-même)
 git checkout release/prod
-$env:ASTRAL_API_SECRET = '<secret HMAC>'
 tools\deploy.bat stable --dry-run
 tools\deploy.bat stable
 tools\deploy.bat --check

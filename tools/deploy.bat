@@ -11,6 +11,7 @@ rem    tools\deploy.bat stable --dry-run   tout sauf l'envoi et la release
 rem    tools\deploy.bat stable --offline   encodage + controles, sans reseau
 rem    tools\deploy.bat --check            connexion FTPS + sonde + etat en ligne
 rem    tools\deploy.bat --init             une fois : sel + mot de passe FTP
+rem    tools\deploy.bat --init-api         une fois : cle API Admin, chiffree
 rem    tools\deploy.bat stable --force     autorise l'ecrasement d'une archive
 rem
 rem  Prerequis :
@@ -19,8 +20,9 @@ rem      (modele : tools\deploy.example.json)
 rem    - curl.exe (inclus dans Windows) : transport FTPS
 rem    - pour publier : ioncube.encoder renseigne dans deploy.json
 rem    - le secret de deploiement (saisi, ou SMARTERMAIL_DEPLOY_SECRET)
-rem    - pour publier : set ASTRAL_API_SECRET=<secret HMAC> (exige des le
-rem      depart : sans lui, rien n'est construit, tague ni pousse)
+rem    - pour publier : la cle API Admin, enregistree une fois par --init-api
+rem      (chiffree par le secret de deploiement) ; sans elle, rien n'est
+rem      construit, tague ni pousse
 rem
 rem  Le script tague v<version> et pousse branche + tag lui-meme, apres
 rem  la construction et avant le televersement ; il ne commite jamais.

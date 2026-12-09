@@ -5,6 +5,7 @@ Une commande : encoder, prouver que l'archive se charge, taguer et pousser
 
 ```
 tools\deploy.bat --init               une fois : sel + mot de passe du compte FTP
+tools\deploy.bat --init-api           une fois : clé API Admin, vérifiée puis chiffrée
 tools\deploy.bat --check              connexion FTPS + sonde d'écriture + état en ligne
 tools\deploy.bat stable --offline     encodage + tous les contrôles, sans réseau
 tools\deploy.bat stable --dry-run     idem + connexion FTPS testée, sans rien envoyer
@@ -23,7 +24,7 @@ Codes de sortie : `0` publié · `1` refus ou échec.
 secret ──PBKDF2──► mot de passe FTP ──► connexion FTPS testée EN PREMIER
                                          (une faute de frappe coûte 1 s, pas un encodage)
 contrôles git ───► branche du canal, dépôt propre, tag v<version> libre, GitHub
-API Admin ───────► ASTRAL_API_SECRET présent, signature acceptée (GET, lecture)
+API Admin ───────► clé déchiffrée, signature acceptée (GET, lecture)
 archive déjà en ligne ? ──► refus immédiat, avant tout encodage
 build\package.ps1 ──► dist\smartermail-<version>-php81.zip
        │               liste blanche, lint, fuites, encodage ionCube en BUNDLE
@@ -131,15 +132,44 @@ crée au besoin — et liste chaque canal. Rien n'est publié ni déclaré.
 refuse de publier : `package.ps1` produirait une archive `-SOURCE` contenant le
 code en clair.
 
-### 4. Secret de l'API Admin
+### 4. Clé de l'API Admin
 
-Jamais sur disque. Dans la session, avant de publier :
+Pourquoi SmarterMail en a besoin, et pas WSA ni Toolbox : eux annoncent une
+version par un `manifest.json` signé déposé sur le CDN ; SmarterMail l'annonce
+au **serveur d'activation**, qui décide quelle licence a droit à quelle version
+(fenêtre de mises à jour) et signe les grants de téléchargement. Une archive
+téléversée mais non déclarée n'est vue par aucun module.
 
-```powershell
-$env:ASTRAL_API_SECRET = '<secret HMAC>'
-```
+1. Dans le backend d'activation (`/gestion` → **Clés API**), créer une clé
+   **dédiée** au déploiement — pas `whmcs-prod`, celle du serveur WHMCS :
+   `key_id` (ex. `smartermail-deploy`), libellé, et l'**IP publique de ce
+   poste** dans l'allowlist (vide = tout refusé). Le secret `sk_…` s'affiche
+   **une seule fois** : le garder dans le gestionnaire de mots de passe.
+2. Mettre ce `key_id` dans `activation.key_id` de `deploy.json`.
+3. Une seule fois :
 
-Sans lui, la publication est refusée **avant** de construire, taguer, pousser
+   ```powershell
+   tools\deploy.bat --init-api
+   ```
+
+   Il demande le secret de déploiement (validé par la connexion FTPS), puis le
+   secret `sk_…` (saisie masquée : clic droit pour coller), **vérifie la clé
+   auprès du serveur** (`GET` en lecture seule — un `401`/`403` n'enregistre
+   rien), et l'écrit dans `activation.secret_enc`, **chiffrée** par le secret
+   de déploiement (PBKDF2-SHA256 avec son propre sel, AES-256-CBC + HMAC-SHA256).
+
+Elle survit ainsi aux redémarrages et aux sessions, sans rien de plus à saisir :
+chaque publication la déchiffre avec le secret de déploiement déjà demandé pour
+le FTP. `deploy.json` volé, dossier `-private` copié ou sauvegarde égarée ne
+livrent rien sans ce secret, stocké nulle part. Si le secret de déploiement
+change (`--init --force`), refaire `--init-api`.
+
+La variable `ASTRAL_API_SECRET`, si elle est définie, l'emporte sur la clé
+enregistrée (essayer une clé de remplacement, CI). Ne jamais l'écrire en clair
+sur une ligne de commande PowerShell : PSReadLine 2.0 l'enregistrerait dans
+`%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`.
+
+Sans clé utilisable, la publication est refusée **avant** de construire, taguer, pousser
 ou téléverser : une version taguée et en ligne mais non déclarée serait
 invisible des modules installés. Le script vérifie aussi, en lecture seule
 (`GET /api/v1/admin/releases`), que la signature est acceptée : un `401`/`403`
@@ -159,7 +189,7 @@ sha256 du corps).
 | Tag `v<version>` déjà posé sur un **autre** commit (ici ou sur GitHub) | cette version existe déjà : augmenter `MODVersion` |
 | Branche distante en avance (commits absents du poste) | le push serait refusé ; `git pull` d'abord — vérifié avant de construire |
 | Téléversement avant que commit **et** tag soient sur GitHub | la traçabilité ne doit pas dépendre du disque de ce poste |
-| `ASTRAL_API_SECRET` absent, ou signature refusée | la version serait en ligne mais jamais déclarée |
+| Aucune clé API utilisable (ni `secret_enc`, ni `ASTRAL_API_SECRET`), clé indéchiffrable, ou signature refusée | la version serait en ligne mais jamais déclarée |
 | Archive qui ne se charge pas sous un Loader configuré | elle casserait chez le client |
 | Archive du même nom déjà en ligne | un artefact publié ne doit pas changer sous les clients qui l'ont déjà (`--force` pour outrepasser) |
 | Relecture FTPS différente de l'original | la copie distante est supprimée ; une archive tronquée n'est jamais renommée à son nom officiel |
@@ -232,7 +262,7 @@ versions restent en place** : c'est ce qui donne un sens à la fenêtre.
 ```powershell
 # release/prod contient ce qu'il faut publier, tout est commité
 git checkout release/prod
-$env:ASTRAL_API_SECRET = '<secret>'
+tools\deploy.bat --init-api            # une fois : clé API (key_id dans deploy.json)
 tools\deploy.bat stable --dry-run      # tout valider : FTPS, API, git, encodage
 tools\deploy.bat stable                # tag + push + téléversement + déclaration
 tools\deploy.bat --check               # confirme ce qui est en ligne
@@ -256,6 +286,15 @@ le certificat du serveur FTP (`web17.astralinternet.com`).
 construire (GET de contrôle) ; si le POST seul échoue, l'archive est en ligne
 mais non déclarée : corriger, puis `tools\deploy.bat stable --force` (tag et
 push déjà faits, la relance les reconnaît).
+
+**« activation.secret_enc ne se déchiffre pas »** — la clé a été enregistrée
+avec un autre secret de déploiement (changé depuis par `--init --force`), ou la
+valeur a été modifiée : `tools\deploy.bat --init-api` avec le secret `sk_…` du
+gestionnaire de mots de passe (perdu : révoquer la clé dans le backend et en
+créer une autre).
+
+**`403 ip_not_allowed`** — le serveur d'activation voit une autre IP que celle
+de l'allowlist de la clé ; le journal Laravel du serveur indique laquelle.
 
 **« Le tag v… existe déjà … sur ce poste »** — reste d'un essai abandonné avant
 le push, sur un commit depuis modifié. Jamais publié : `git tag -d v<version>`.

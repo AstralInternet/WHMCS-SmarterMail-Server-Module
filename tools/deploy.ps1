@@ -50,7 +50,8 @@
       désigne déjà un autre commit (ici ou sur GitHub) ;
     • téléverser avant que commit ET tag soient sur GitHub (traçabilité) ;
       le script les crée et les pousse lui-même (git.auto_tag, auto_push) ;
-    • commencer sans ASTRAL_API_SECRET : la release ne serait pas déclarée ;
+    • commencer sans clé API Admin utilisable : la release ne serait pas
+      déclarée ;
     • écraser une archive déjà en ligne sans --force ;
     • laisser en place une archive dont la relecture diffère de l'original.
 
@@ -61,6 +62,8 @@
       --offline   encodage + construction + contrôles, sans secret ni réseau
       --check     connexion FTPS + état en ligne
       --init      une fois : crée le sel, affiche le mot de passe FTP
+      --init-api  une fois : enregistre la clé API Admin dans deploy.json,
+                  chiffrée par le secret de déploiement
       --force     écrasement d'une archive en ligne / remplacement du sel
       --config <chemin>
 #>
@@ -80,6 +83,7 @@ $DryRun = $false
 $Offline = $false
 $Check = $false
 $Init = $false
+$InitApi = $false
 $Force = $false
 $ConfigPath = ''
 
@@ -91,6 +95,7 @@ for ($i = 0; $i -lt $Arguments.Count; $i++) {
         '^--?offline$' { $Offline = $true; continue }
         '^--?check$' { $Check = $true; continue }
         '^--?init$' { $Init = $true; continue }
+        '^--?init-?api$' { $InitApi = $true; continue }
         '^--?force$' { $Force = $true; continue }
         '^--?config(=.*)?$' {
             if ($a -match '=') { $ConfigPath = ($a -split '=', 2)[1] }
@@ -99,7 +104,7 @@ for ($i = 0; $i -lt $Arguments.Count; $i++) {
         }
         '^-' {
             Write-Host "Option inconnue : $a" -ForegroundColor Red
-            Write-Host 'Attendu : [stable|dev|edge|current] [--dry-run|--offline] [--check] [--init] [--force] [--config <chemin>]'
+            Write-Host 'Attendu : [stable|dev|edge|current] [--dry-run|--offline] [--check] [--init] [--init-api] [--force] [--config <chemin>]'
             exit 1
         }
         default {
@@ -178,13 +183,18 @@ $remoteDir = (Resolve-Template $ftpPathTpl $Channel '').Trim('/')
 # ════════════════════════════════════════════════════════════════════════════
 #  SECRET -> MOT DE PASSE FTP
 # ════════════════════════════════════════════════════════════════════════════
-function Read-DeploySecret([string] $Prompt) {
-    if (-not [string]::IsNullOrEmpty($env:SMARTERMAIL_DEPLOY_SECRET)) { return $env:SMARTERMAIL_DEPLOY_SECRET }
+# Saisie masquée ; '' sans console (entrée redirigée) plutôt qu'une attente.
+function Read-Masked([string] $Prompt) {
     if ([Console]::IsInputRedirected) { return '' }
     try { $ss = Read-Host -AsSecureString -Prompt "  $Prompt" } catch { return '' }
     $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($ss)
     try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
+}
+
+function Read-DeploySecret([string] $Prompt) {
+    if (-not [string]::IsNullOrEmpty($env:SMARTERMAIL_DEPLOY_SECRET)) { return $env:SMARTERMAIL_DEPLOY_SECRET }
+    return Read-Masked $Prompt
 }
 
 # Même dérivation que Toolbox (tools/deploy.php, derive_password) :
@@ -201,6 +211,84 @@ function Get-FtpPassword([string] $Secret) {
         [System.Security.Cryptography.HashAlgorithmName]::SHA256)
     try { $raw = $kdf.GetBytes(32) } finally { $kdf.Dispose() }
     return [Convert]::ToBase64String($raw).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+#  CLÉ API ADMIN — rangée dans deploy.json, CHIFFRÉE par le secret de déploiement
+# ════════════════════════════════════════════════════════════════════════════
+# Le secret d'une clé API (sk_…) est un aléa émis par le serveur d'activation :
+# il ne peut pas se DÉRIVER comme le mot de passe FTP. Il doit survivre à un
+# redémarrage, donc il est écrit dans deploy.json (activation.secret_enc) —
+# mais chiffré par une clé tirée du secret de déploiement, celui qui est déjà
+# saisi à chaque publication et stocké nulle part. deploy.json volé, dossier
+# -private copié, sauvegarde égarée : rien d'utilisable sans ce secret.
+#
+#   PBKDF2-SHA256(secret, sel propre, auth.iterations) → clé maîtresse
+#   HMAC(maîtresse, « … enc ») → AES-256-CBC    HMAC(maîtresse, « … mac ») → HMAC-SHA256
+#   format : v1:<sel>:<iv>:<chiffré>:<mac>   (base64 ; chiffrer puis authentifier)
+#
+# Sel distinct de celui du FTP : le mot de passe FTP, qui transite jusqu'au
+# serveur FTP, ne permet pas de déchiffrer la clé API.
+function Get-ApiKeys([string] $Secret, [byte[]] $Salt) {
+    $iter = [int] (Get-Cfg $cfg.auth.iterations 600000)
+    $kdf = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
+        [System.Text.Encoding]::UTF8.GetBytes($Secret), $Salt, $iter,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $master = $kdf.GetBytes(32) } finally { $kdf.Dispose() }
+    $h = [System.Security.Cryptography.HMACSHA256]::new($master)
+    try {
+        return @{
+            Enc = $h.ComputeHash([System.Text.Encoding]::ASCII.GetBytes('smartermail-deploy api-secret enc'))
+            Mac = $h.ComputeHash([System.Text.Encoding]::ASCII.GetBytes('smartermail-deploy api-secret mac'))
+        }
+    } finally { $h.Dispose() }
+}
+
+function Get-ApiMac([byte[]] $Key, [byte[]] $Salt, [byte[]] $Iv, [byte[]] $Ct) {
+    $h = [System.Security.Cryptography.HMACSHA256]::new($Key)
+    try { return , $h.ComputeHash([byte[]] (@([System.Text.Encoding]::ASCII.GetBytes('v1')) + $Salt + $Iv + $Ct)) }
+    finally { $h.Dispose() }
+}
+
+function Protect-ApiSecret([string] $Plain, [string] $Secret) {
+    $salt = New-Object byte[] 16
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($salt) } finally { $rng.Dispose() }
+    $k = Get-ApiKeys $Secret $salt
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'; $aes.Key = $k.Enc; $aes.GenerateIV()
+        $iv = $aes.IV
+        $pt = [System.Text.Encoding]::UTF8.GetBytes($Plain)
+        $e = $aes.CreateEncryptor()
+        try { $ct = $e.TransformFinalBlock($pt, 0, $pt.Length) } finally { $e.Dispose() }
+    } finally { $aes.Dispose() }
+    $mac = Get-ApiMac $k.Mac $salt $iv $ct
+    $parts = foreach ($b in @($salt, $iv, $ct, $mac)) { [Convert]::ToBase64String($b) }
+    return 'v1:' + ($parts -join ':')
+}
+
+# $null si le format est mauvais ou si le secret n'est pas celui du chiffrement.
+function Unprotect-ApiSecret([string] $Blob, [string] $Secret) {
+    $p = $Blob.Split(':')
+    if ($p.Count -ne 5 -or $p[0] -ne 'v1') { return $null }
+    try {
+        $salt = [Convert]::FromBase64String($p[1]); $iv = [Convert]::FromBase64String($p[2])
+        $ct = [Convert]::FromBase64String($p[3]); $mac = [Convert]::FromBase64String($p[4])
+    } catch { return $null }
+    $k = Get-ApiKeys $Secret $salt
+    $want = Get-ApiMac $k.Mac $salt $iv $ct
+    if ($want.Length -ne $mac.Length) { return $null }
+    $diff = 0
+    for ($i = 0; $i -lt $mac.Length; $i++) { $diff = $diff -bor ($want[$i] -bxor $mac[$i]) }
+    if ($diff -ne 0) { return $null }
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'; $aes.Key = $k.Enc; $aes.IV = $iv
+        $d = $aes.CreateDecryptor()
+        try { $pt = $d.TransformFinalBlock($ct, 0, $ct.Length) } finally { $d.Dispose() }
+    } catch { return $null } finally { $aes.Dispose() }
+    return [System.Text.Encoding]::UTF8.GetString($pt)
 }
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -315,6 +403,7 @@ if ($Init) {
 #  seconde, pas une construction complète
 # ════════════════════════════════════════════════════════════════════════════
 $ftpReady = $false
+$secret = ''
 if ($Offline) {
     Note 'hors ligne : ni secret, ni FTPS, ni API — construction et contrôles seulement.'
 } elseif ([string]::IsNullOrEmpty([string] $cfg.auth.salt)) {
@@ -399,7 +488,7 @@ function Invoke-AdminApi([string] $Method, [string] $Path, $Body) {
 
     $ts = [string] [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $signing = "$ts`n$($Method.ToUpper())`n$Path`n$bodyHash"
-    $hmac = [System.Security.Cryptography.HMACSHA256]::new($utf8.GetBytes([string] $env:ASTRAL_API_SECRET))
+    $hmac = [System.Security.Cryptography.HMACSHA256]::new($utf8.GetBytes([string] $script:ApiSecret))
     try { $sig = -join ($hmac.ComputeHash($utf8.GetBytes($signing)) | ForEach-Object { $_.ToString('x2') }) } finally { $hmac.Dispose() }
 
     $a = @('-q', '-sS', '--max-time', '30', '-X', $Method.ToUpper(),
@@ -440,6 +529,101 @@ function Test-NotPublic([string] $Ch, [string] $File) {
     }
     Ok "non téléchargeable publiquement ($code) : $url"
     return $true
+}
+
+# ─── Secret de la clé API : variable d'environnement, sinon deploy.json ──
+# ASTRAL_API_SECRET, si elle est définie, l'emporte (CI, clé de remplacement
+# essayée avant de l'enregistrer). Sinon, activation.secret_enc est déchiffré
+# avec le secret de déploiement que la connexion FTPS vient de valider.
+$script:ApiSecret = [string] $env:ASTRAL_API_SECRET
+$apiEnc = [string] $cfg.activation.secret_enc
+if ($script:ApiSecret -eq '' -and $apiEnc -ne '' -and $secret -ne '' -and -not $InitApi) {
+    $plain = Unprotect-ApiSecret $apiEnc $secret
+    if ($null -ne $plain) {
+        $script:ApiSecret = $plain
+    } else {
+        $m = 'activation.secret_enc ne se déchiffre pas avec ce secret de déploiement (secret changé, ou valeur altérée). Réenregistrer la clé : tools\deploy.bat --init-api'
+        if (-not $DryRun -and -not $Check) { Die $m }
+        Warn2 $m
+    }
+}
+function Get-ApiSecretHint {
+    if ($apiEnc -ne '' -and $secret -eq '') { return 'clé API enregistrée, mais le secret de déploiement n''a pas été saisi' }
+    return 'aucune clé API — une fois : tools\deploy.bat --init-api (ou variable ASTRAL_API_SECRET)'
+}
+
+# Cause précise d'un refus 401/403, d'après la réponse de VerifyHmacSignature
+# (chaque cas a son message), plutôt que la liste de toutes les possibilités.
+function Get-ApiDenyReason($Api) {
+    $keyId = [string] (Get-Cfg $cfg.activation.key_id '')
+    $code = ''; $msg = ''
+    try { $e = ($Api.Body | ConvertFrom-Json).error; $code = [string] $e.code; $msg = [string] $e.message } catch { }
+    if ($code -eq 'ip_not_allowed') { return "l'IP publique de ce poste n'est pas dans l'allowlist de la clé « $keyId » (backend → Clés API)" }
+    switch ($msg) {
+        'Unknown key.' { return "key_id « $keyId » inconnu du serveur, ou révoqué : vérifier activation.key_id dans deploy.json" }
+        'Signature mismatch.' { return "secret incorrect pour la clé « $keyId » (copier-coller incomplet ? autre clé ?)" }
+        'Stale or invalid timestamp.' { return "horloge de ce poste décalée de plus de 5 minutes : la resynchroniser (w32tm /resync)" }
+    }
+    $t = "HTTP $($Api.Code)"
+    if ($msg -ne '') { $t += " : $msg" } elseif ($Api.Body -ne '') { $t += " : $($Api.Body)" }
+    return "$t — key_id « $keyId », secret, horloge (±300 s) ou IP hors allowlist"
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+#  --init-api : enregistrer la clé API Admin, chiffrée
+# ════════════════════════════════════════════════════════════════════════════
+if ($InitApi) {
+    Say 'Clé API Admin — enregistrement chiffré dans deploy.json'
+    if (-not $ftpReady) { Die 'le secret de déploiement doit d''abord être validé par la connexion FTPS (compte initialisé par --init).' }
+    $keyId = [string] (Get-Cfg $cfg.activation.key_id '')
+    if ($keyId -eq '') { Die 'activation.key_id est vide dans deploy.json : y mettre le key_id de la clé créée dans le backend.' }
+    Ok "key_id : $keyId"
+    if ($apiEnc -ne '') { Warn2 'une clé est déjà enregistrée : elle sera remplacée.' }
+
+    $plain = [string] $env:ASTRAL_API_SECRET
+    if ($plain -ne '') {
+        Note 'secret lu dans la variable ASTRAL_API_SECRET'
+    } else {
+        Write-Host "  Collez le secret de la clé « $keyId » (sk_…, affiché une seule fois par le backend)."
+        Write-Host '  Saisie masquée — clic droit pour coller, puis Entrée.' -ForegroundColor DarkGray
+        $plain = Read-Masked 'Secret de la clé API'
+    }
+    $plain = $plain.Trim()
+    if ($plain -eq '') { Die 'aucun secret saisi — rien n''a été enregistré.' }
+    if ($plain -notmatch '^sk_[A-Za-z0-9]{20,}$') { Warn2 'format inattendu (attendu : « sk_ » suivi de 40 caractères) — vérifiez le copier-coller.' }
+
+    # Prouver la clé AVANT de l'enregistrer (lecture seule).
+    $script:ApiSecret = $plain
+    $api = Invoke-AdminApi 'GET' "/api/v1/admin/releases?product=$product" $null
+    if ($api.Code -match '^2') {
+        Ok "clé acceptée par le serveur d'activation (HTTP $($api.Code))"
+    } elseif ($api.Code -match '^(401|403)$') {
+        Die "clé refusée (HTTP $($api.Code)) — $(Get-ApiDenyReason $api). Rien n'a été enregistré."
+    } else {
+        Warn2 "contrôle non concluant (GET releases : $($api.Code)) — clé enregistrée sans preuve qu'elle est acceptée."
+    }
+
+    $blob = Protect-ApiSecret $plain $secret
+    if ((Unprotect-ApiSecret $blob $secret) -ne $plain) { Die 'contrôle du chiffrement échoué — rien n''a été enregistré.' }
+
+    # Remplacement ciblé dans le texte (même raison que --init : pas de
+    # ConvertTo-Json, qui réécrirait tout le fichier).
+    $raw = [System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8)
+    if ($raw -match '"secret_enc"\s*:\s*"[^"]*"') {
+        $raw = [regex]::Replace($raw, '("secret_enc"\s*:\s*)"[^"]*"', { param($m) $m.Groups[1].Value + '"' + $blob + '"' })
+    } elseif ($raw -match '"key_id"\s*:\s*"[^"]*"') {
+        $raw = ([regex] '("key_id"\s*:\s*"[^"]*")').Replace($raw,
+            [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Groups[1].Value + ",`n        `"secret_enc`": `"$blob`"" }, 1)
+    } else {
+        Die 'clé activation.key_id introuvable dans deploy.json (voir tools\deploy.example.json).'
+    }
+    try { $null = $raw | ConvertFrom-Json } catch { Die 'deploy.json deviendrait illisible — rien n''a été enregistré.' }
+    [System.IO.File]::WriteAllText($ConfigPath, $raw, (New-Object System.Text.UTF8Encoding($false)))
+    Ok "clé chiffrée enregistrée : $ConfigPath (activation.secret_enc)"
+    Write-Host ''
+    Write-Host '  Elle sera déchiffrée à chaque publication par le secret de déploiement :'
+    Write-Host '  rien d''autre à saisir. Si ce secret change (--init --force), refaire --init-api.'
+    exit 0
 }
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -495,8 +679,8 @@ if ($Check) {
     }
 
     Say 'Versions déclarées au serveur d''activation'
-    if ([string]::IsNullOrEmpty($env:ASTRAL_API_SECRET)) {
-        Note 'ASTRAL_API_SECRET non définie — non vérifié.'
+    if ($script:ApiSecret -eq '') {
+        Note "$(Get-ApiSecretHint) — non vérifié."
     } else {
         $api = Invoke-AdminApi 'GET' "/api/v1/admin/releases?product=$product" $null
         Write-Host "  HTTP $($api.Code)"
@@ -688,23 +872,21 @@ if ($remoteState) {
 # l'archive : une version taguée, en ligne, mais invisible des modules.
 if (-not $Offline) {
     Say 'Serveur d''activation'
-    if ([string]::IsNullOrWhiteSpace($env:ASTRAL_API_SECRET)) {
+    if ($script:ApiSecret -eq '') {
         if (-not $DryRun) {
-            Write-Host '  ASTRAL_API_SECRET non définie : la release ne pourrait pas être déclarée.' -ForegroundColor Red
-            Write-Host ''
-            Write-Host '    $env:ASTRAL_API_SECRET = ''<secret HMAC>'''
-            Write-Host ''
+            Write-Host "  $(Get-ApiSecretHint) : la release ne pourrait pas être déclarée." -ForegroundColor Red
             Die 'rien n''a été construit, tagué, poussé ni téléversé.'
         }
-        Note 'ASTRAL_API_SECRET non définie — obligatoire pour la publication réelle.'
+        Note "$(Get-ApiSecretHint) — obligatoire pour la publication réelle."
     } else {
+        $src = $(if ($env:ASTRAL_API_SECRET) { 'variable ASTRAL_API_SECRET' } else { 'deploy.json, déchiffrée' })
+        Ok "clé API « $([string] $cfg.activation.key_id) » ($src)"
         # Lecture seule : prouve secret, key_id, horloge et allowlist IP.
         $api = Invoke-AdminApi 'GET' "/api/v1/admin/releases?product=$product" $null
         if ($api.Code -match '^2') {
             Ok "API Admin joignable et signature acceptée (HTTP $($api.Code))"
         } elseif ($api.Code -match '^(401|403)$') {
-            if ($api.Body -ne '') { Write-Host "  $($api.Body)" }
-            $m = "API Admin : signature refusée (HTTP $($api.Code)) — secret, activation.key_id, horloge (±300 s) ou IP hors allowlist."
+            $m = "API Admin : refus (HTTP $($api.Code)) — $(Get-ApiDenyReason $api)."
             if (-not $DryRun) { Die "$m Rien n'a été publié." }
             Warn2 $m
         } else {
@@ -927,11 +1109,12 @@ Ok "en ligne : /$remoteDir/$zipName"
 # ════════════════════════════════════════════════════════════════════════════
 Say 'Déclaration au serveur d''activation'
 
-# ASTRAL_API_SECRET : exigée dès le début (section « Serveur d'activation »).
+# Clé API : exigée dès le début (section « Serveur d'activation »).
 $api = Invoke-AdminApi 'POST' '/api/v1/admin/releases' ([ordered]@{ product = $product; channel = $Channel; version = $version })
 if ($api.Code -notmatch '^2') {
-    if ($api.Body -ne '') { Write-Host "  $($api.Body)" }
-    Die "déclaration refusée (HTTP $($api.Code)) — le fichier, lui, est en ligne (aucun module ne le voit encore). Une fois corrigé : tools\deploy.bat $Channel --force (tag et push déjà faits, la relance les reconnaît). 401 : secret, key_id, horloge (±300 s) ou IP hors allowlist."
+    if ($api.Code -match '^(401|403)$') { Write-Host "  $(Get-ApiDenyReason $api)" }
+    elseif ($api.Body -ne '') { Write-Host "  $($api.Body)" }
+    Die "déclaration refusée (HTTP $($api.Code)) — le fichier, lui, est en ligne (aucun module ne le voit encore). Une fois corrigé : tools\deploy.bat $Channel --force (tag et push déjà faits, la relance les reconnaît)."
 }
 Ok "version $version déclarée sur le canal $Channel (HTTP $($api.Code))"
 

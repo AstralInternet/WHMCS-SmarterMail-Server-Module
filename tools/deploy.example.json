@@ -19,7 +19,8 @@
         "ioncube.runtime_tests : couples php.exe + ionCube Loader (DLL thread-safe correspondant à ce PHP : VC, x86/x64) sous lesquels l'archive extraite doit se CHARGER (build\\test-encoded.php). Bloquant. Loaders : https://www.ioncube.com/loaders.php. Vide = chargement non vérifié (avertissement).",
         "php : php.exe pour le lint (vide = le plus récent de C:\\php\\*).",
         "",
-        "activation.base_url / key_id : API Admin (HMAC) qui déclare la release. Le SECRET n'est jamais ici : variable d'environnement ASTRAL_API_SECRET.",
+        "activation.base_url / key_id : API Admin (HMAC) qui déclare la release. Clé DÉDIÉE au déploiement, créée dans le backend (Clés API) avec l'IP publique de ce poste dans son allowlist — pas whmcs-prod, la clé du serveur WHMCS.",
+        "activation.secret_enc : le secret de cette clé (sk_…), CHIFFRÉ par le secret de déploiement (PBKDF2 + AES-256 + HMAC). Ne pas le remplir à la main : une seule fois, tools\\deploy.bat --init-api (le vérifie auprès du serveur, puis l'écrit ici). La variable ASTRAL_API_SECRET, si elle est définie, l'emporte.",
         "",
         "git.branches : canal -> branche autorisée (\"\" = pas de contrôle).",
         "git.require_clean : refuse de publier avec des modifications non commitées.",
@@ -60,7 +61,8 @@
     "php": "",
     "activation": {
         "base_url": "https://activation.astral360.com",
-        "key_id": "whmcs-prod"
+        "key_id": "smartermail-deploy",
+        "secret_enc": ""
     },
     "git": {
         "remote": "origin",
