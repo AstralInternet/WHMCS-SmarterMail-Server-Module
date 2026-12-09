@@ -27,7 +27,7 @@ From the admin service page you can jump straight into the domain's SmarterMail 
 
 The module's `UsageUpdate` runs on the **WHMCS system cron**. Each run queries the SmarterMail API for every active domain's real disk usage and writes it (in MB) to `tblhosting.diskusage`. That stored value is what the [billing hook](billing.md) reads to compute disk tranches.
 
-- **Schedule it daily** — see [Installation → Schedule the usage cron](installation.md#5-schedule-the-usage-cron).
+- **Schedule it daily** — see [Installation → Schedule the usage cron](installation.md#7-schedule-the-usage-cron).
 - If the cron never runs, `diskusage` stays at the last known value (or `0`), so disk billing won't reflect reality. A missing/under-scheduled cron is the usual cause of "disk usage looks wrong on the invoice".
 
 ## Where each setting takes effect

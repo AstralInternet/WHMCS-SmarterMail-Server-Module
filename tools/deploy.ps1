@@ -1288,7 +1288,21 @@ Ok "en ligne : /$remoteDir/$zipName"
 Say 'Déclaration au serveur d''activation'
 
 # Clé API : exigée dès le début (section « Serveur d'activation »).
-$api = Invoke-AdminApi 'POST' '/api/v1/admin/releases' ([ordered]@{ product = $product; channel = $Channel; version = $version })
+#
+# L'ARTEFACT est déclaré avec la version : nom de fichier, taille et empreinte.
+# Sans lui, le serveur sait qu'une version existe mais pas quel fichier la
+# représente — le bouton « Télécharger le module » de l'espace client répond
+# alors « no_artifact » plutôt que de servir un lien. Les trois valeurs sont
+# celles qui viennent d'être vérifiées après l'envoi FTPS, pas des valeurs
+# recalculées : on déclare exactement ce qui est en ligne.
+$api = Invoke-AdminApi 'POST' '/api/v1/admin/releases' ([ordered]@{
+        product = $product
+        channel = $Channel
+        version = $version
+        file    = $zipName
+        size    = (Get-Item $zipPath).Length
+        sha256  = $localSha
+    })
 if ($api.Code -notmatch '^2') {
     if ($api.Code -match '^(401|403)$') { Write-Host "  $(Get-ApiDenyReason $api)" }
     elseif ($api.Body -ne '') { Write-Host "  $($api.Body)" }

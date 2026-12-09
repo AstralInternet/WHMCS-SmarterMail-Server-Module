@@ -11,7 +11,7 @@ Deux dimensions sont facturées : l'**usage disque** (la ligne de base) et les *
 
 ## 1. Usage disque — la ligne de base
 
-- Le cron WHMCS appelle périodiquement le `UsageUpdate` du module, qui interroge l'API SmarterMail pour l'usage disque réel du domaine et le stocke (en Mo) dans `tblhosting.diskusage`. *(Planifiez le cron quotidiennement — voir [Installation](installation.md#5-planifier-le-cron-dusage).)*
+- Le cron WHMCS appelle périodiquement le `UsageUpdate` du module, qui interroge l'API SmarterMail pour l'usage disque réel du domaine et le stocke (en Mo) dans `tblhosting.diskusage`. *(Planifiez le cron quotidiennement — voir [Installation](installation.md#7-planifier-le-cron-dusage).)*
 - À la facturation, le hook lit `diskusage`, divise par **GB par tranche de facturation** (option 1), arrondit **vers le haut** au nombre entier de tranches, et multiplie le prix récurrent du produit par ce nombre.
 
 **Exemple** — prix `6,00 $`, tranche `10 Go`, client à 21 Go :

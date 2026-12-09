@@ -27,7 +27,7 @@ Depuis la page de service de l'admin, vous pouvez entrer directement dans la ges
 
 Le `UsageUpdate` du module s'exécute via le **cron système de WHMCS**. À chaque passage, il interroge l'API SmarterMail pour l'usage disque réel de chaque domaine actif et l'écrit (en Mo) dans `tblhosting.diskusage`. C'est cette valeur stockée que le [hook de facturation](billing.md) lit pour calculer les tranches disque.
 
-- **Planifiez-le quotidiennement** — voir [Installation → Planifier le cron d'usage](installation.md#5-planifier-le-cron-dusage).
+- **Planifiez-le quotidiennement** — voir [Installation → Planifier le cron d'usage](installation.md#7-planifier-le-cron-dusage).
 - Si le cron ne s'exécute jamais, `diskusage` reste à la dernière valeur connue (ou `0`), donc la facturation disque ne reflète pas la réalité. Un cron absent ou trop espacé est la cause habituelle d'un « usage disque erroné sur la facture ».
 
 ## Où chaque réglage s'applique

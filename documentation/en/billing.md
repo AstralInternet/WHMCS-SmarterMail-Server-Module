@@ -11,7 +11,7 @@ There are two billed dimensions: **disk usage** (the base line) and **per-mailbo
 
 ## 1. Disk usage — the base line
 
-- The WHMCS cron periodically calls the module's `UsageUpdate`, which queries the SmarterMail API for the domain's real disk usage and stores it (in MB) in `tblhosting.diskusage`. *(Schedule the cron daily — see [Installation](installation.md#5-schedule-the-usage-cron).)*
+- The WHMCS cron periodically calls the module's `UsageUpdate`, which queries the SmarterMail API for the domain's real disk usage and stores it (in MB) in `tblhosting.diskusage`. *(Schedule the cron daily — see [Installation](installation.md#7-schedule-the-usage-cron).)*
 - At invoice time the hook reads `diskusage`, divides by **GB per billing tranche** (option 1), rounds **up** to whole tranches, and multiplies the product's recurring price by that count.
 
 **Example** — price `$6.00`, tranche `10 GB`, customer at 21 GB:

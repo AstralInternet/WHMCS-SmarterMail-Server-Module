@@ -1,27 +1,60 @@
 ---
 title: Installation
-description: Installer le module, ajouter le serveur SmarterMail dans WHMCS, créer le produit et planifier le cron d'usage.
+description: Obtenir le module, l'installer, activer la licence, ajouter le serveur SmarterMail dans WHMCS, créer le produit et planifier le cron d'usage.
 ---
 
 # Installation
 
 ## 1. Prérequis
 
-- **WHMCS 8.0+**, **PHP 8.1 à 8.5**, avec l'**ionCube Loader** (celui que WHMCS exige déjà) — le module est livré encodé.
+- **WHMCS 8.0+**, **PHP 8.1 à 8.5**, avec l'**ionCube Loader** — le module est livré encodé.
 - Un serveur **SmarterMail 16+** (Windows) avec son **API REST v1** activée.
 - Un **administrateur système** SmarterMail (sysadmin) — le module s'authentifie avec lui pour créer et gérer les domaines.
+- Votre **clé d'activation** `SMWM-…`, reçue à l'achat.
 
-## 2. Installer les fichiers du module
+> **Vérifiez l'ionCube Loader avant tout.** C'est la cause d'échec la plus fréquente, et son message d'erreur n'est pas parlant. Dans WHMCS : **Utilities → System → PHP Info**, cherchez « ionCube ». S'il est absent, ou si sa version ne correspond pas à votre PHP, les fichiers du module ne se chargeront pas et WHMCS affichera une erreur sans rapport apparent. Les Loaders sont fournis par ionCube : <https://www.ioncube.com/loaders.php>
 
-Copiez le dossier du module dans votre installation WHMCS :
+## 2. Obtenir le module
+
+Connectez-vous à votre **espace client chez votre fournisseur**, ouvrez le service correspondant au module, et cliquez sur **« Télécharger le module »**.
+
+Vous obtenez une archive nommée `smartermail-<version>-php<cible>.zip`.
+
+> Le lien de téléchargement est **personnel et valable deux minutes** : il est lié à l'adresse IP depuis laquelle vous cliquez. Le recopier ailleurs ou le conserver ne sert à rien — revenez simplement cliquer à nouveau.
+>
+> Le téléchargement n'est possible que **pendant votre fenêtre de mises à jour**. Passé l'échéance, le module déjà installé continue de fonctionner sans aucune limitation, mais vous ne pouvez plus obtenir d'archive — y compris pour une réinstallation. Le renouvellement rétablit immédiatement l'accès.
+
+## 3. Installer les fichiers
+
+Déballez l'archive **à la racine de votre WHMCS**. Les chemins qu'elle contient sont déjà corrects :
 
 ```
-modules/servers/smartermail/   →   <whmcs>/modules/servers/smartermail/
+modules/servers/smartermail/          le module d'approvisionnement
+modules/addons/smartermail_billing/   le gestionnaire de forfaits (et l'onglet Licence)
+documentation/                        cette documentation
 ```
 
-Aucune modification de base de données n'est requise — WHMCS découvre le module automatiquement.
+Puis activez le module complémentaire : **Configuration → System Settings → Addon Modules** → activez **« SmarterMail — Forfaits »**, et cochez les rôles d'administrateur qui doivent y accéder.
 
-## 3. Ajouter le serveur SmarterMail dans WHMCS
+> **L'addon n'est pas optionnel.** C'est lui qui porte l'onglet **Licence** où se saisit votre clé. Sans lui, le module fonctionne mais ne peut pas être activé, donc ne recevra jamais de mise à jour.
+
+Aucune modification de base de données n'est requise : les tables du module sont créées automatiquement à la première utilisation.
+
+## 4. Activer votre licence
+
+Ouvrez **Addons → SmarterMail — Forfaits → onglet Licence**, collez votre clé `SMWM-…` et cliquez **Activer**.
+
+Le badge en haut de page doit passer à **« Actif · MAJ jusqu'au … »**.
+
+| Message | Ce qu'il signifie |
+|---|---|
+| **Clé inconnue** | erreur de saisie — préférez un copier-coller au clavier |
+| **Cette clé est encore liée à un autre serveur** | une clé n'est active que sur **une installation à la fois**. Utilisez « Réinitialiser le lien serveur » dans votre espace client, puis réessayez |
+| **Clé suspendue / révoquée** | contactez votre fournisseur |
+
+Tant que le module n'est pas activé, **il fonctionne normalement** : l'activation ne conditionne que l'accès aux mises à jour.
+
+## 5. Ajouter le serveur SmarterMail dans WHMCS
 
 Dans WHMCS, allez dans **Configuration → System Settings → Servers** et **Add New Server** :
 
@@ -37,17 +70,19 @@ Dans WHMCS, allez dans **Configuration → System Settings → Servers** et **Ad
 
 Le **Hostname** réglé ici sert aussi de valeur par défaut au guide DNS de l'espace client pour l'Autodiscover, quand vous laissez ces options produit vides — voir [Configuration du produit → Autodiscover](configuration.md#autodiscover).
 
-## 4. Créer le produit
+> Le compte sysadmin ne doit pas être soumis à une **double authentification** ni à un **changement de mot de passe imposé** : SmarterMail délivre alors un jeton d'étape, refusé sur toutes les opérations, et le module ne peut plus rien faire. Vérifiez aussi que son mot de passe respecte la politique de mots de passe du serveur.
+
+## 6. Créer le produit
 
 Dans **Configuration → System Settings → Products/Services**, créez ou modifiez un produit :
 
-1. **Onglet Module Settings** — choisissez `SmarterMail (Email Hosting)` et le serveur (ou groupe de serveurs) de l'étape 3.
-2. **Module Settings** — les 23 options qui définissent votre offre (tarifs, politique de mot de passe, protocoles que les clients peuvent activer, valeurs DNS…). **Chaque option et son implication sont documentées dans [Configuration du produit](configuration.md).**
+1. **Onglet Module Settings** — choisissez `SmarterMail (Email Hosting)` et le serveur (ou groupe de serveurs) de l'étape 5.
+2. **Module Settings** — les options qui définissent votre offre (tarifs, politique de mot de passe, protocoles que les clients peuvent activer, valeurs DNS…). **Chaque option et son implication sont documentées dans [Configuration du produit](configuration.md).**
 3. **Onglet Pricing** — réglez le prix récurrent au **prix par tranche de Go** (voir ci-dessous).
 
 > Le prix mensuel que vous réglez n'est **pas** un prix fixe — il est multiplié par le nombre de tranches d'usage disque consommées par le client. Exemple : un prix de `6,00 $` avec *GB par tranche de facturation* `= 10` facture un client utilisant 21 Go à `3 × 6,00 $ = 18,00 $`. Voir [Modèle de facturation](billing.md).
 
-## 5. Planifier le cron d'usage
+## 7. Planifier le cron d'usage
 
 La facturation à l'usage disque repose sur l'appel par WHMCS de la fonction `UsageUpdate` du module, qui interroge l'API SmarterMail pour l'usage disque réel de chaque domaine et l'écrit dans `tblhosting.diskusage`.
 
@@ -56,9 +91,23 @@ La facturation à l'usage disque repose sur l'appel par WHMCS de la fonction `Us
 
 Sans le cron, `diskusage` reste à sa dernière valeur connue et les factures peuvent facturer un usage périmé.
 
-## 6. Vérifier
+> Le même cron quotidien vérifie aussi votre licence et la disponibilité des mises à jour. Cette vérification n'échoue jamais bruyamment : serveur injoignable ou licence échue, le module continue de fonctionner à l'identique.
+
+## 8. Vérifier
 
 - Passez une commande de test (ou utilisez *Create* sur un service en attente). Le domaine devrait apparaître dans SmarterMail avec un compte admin caché.
 - Ouvrez le service dans l'espace client WHMCS — vous devriez voir le tableau de bord, le gestionnaire de boîtes et le guide DNS.
 
 Si *Create* échoue, les causes les plus courantes sont : mauvais identifiants sysadmin, API REST désactivée sur SmarterMail, ou un pare-feu bloquant le port de l'API.
+
+## 9. Mettre à jour le module
+
+Le badge de l'onglet **Licence** vous prévient : **« MAJ 1.29.0 disponible »**.
+
+1. Téléchargez la nouvelle archive depuis votre espace client (étape 2).
+2. Déballez-la à la racine de votre WHMCS, **par-dessus** l'installation existante.
+3. Rechargez l'onglet Licence : la version installée doit avoir changé.
+
+Vos réglages, forfaits et services ne sont pas touchés — seuls les fichiers du module sont remplacés.
+
+> Si le badge indique **« Hors support »**, une version plus récente existe mais votre fenêtre de mises à jour est échue. Renouvelez pour y accéder. Votre installation actuelle, elle, continue de fonctionner sans limitation.
