@@ -21,14 +21,15 @@
 | Clé API chiffrée (`--init-api`, `activation.secret_enc`) | ✅ 2026-12-09 contre curl simulé : clé refusée (401) → rien écrit ; acceptée → chiffrée, aucune trace en clair ; publication, `--dry-run` et `--check` la déchiffrent (signatures validées par le code de `VerifyHmacSignature`) ; valeur altérée → avertissement en essai, refus en publication ; `ASTRAL_API_SECRET` l'emporte. Saisie masquée non jouée dans une vraie console |
 | Dérivation du mot de passe FTP | ✅ identique au caractère près à `derive_password()` de Toolbox |
 | **Compte FTP réel `sm_whmcs-deploy@`** + `--check` réel | ✅ 2026-12-08 — FTPS, certificat, envoi / renommage / relecture / suppression sur web17, compte confiné à `release/whmcs-smartermail` (racine : `dev/`, `stable/`). Un premier essai enraciné sur le sous-domaine a montré le piège : deploy refuse désormais une racine contenant `config.php` + `public/` (sauf `remote_path` en `release/…`) ou `d.php` (webroot, toujours) |
-| Téléversement réel + déclaration de release | ❌ jamais fait |
-| Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1`. deploy fait un `GET` de contrôle avant de construire : `401`/`403` arrête tout ; une autre réponse (route de lecture absente) n'est qu'un avertissement. ✅ 2026-12-09 : clé dédiée `smartermail-deploy` (IP `104.254.180.19`) acceptée par la production, `GET /api/v1/admin/releases?product=whmcs-smartermail` → `200`. Le `POST` reste à éprouver à la première publication |
+| **Première publication réelle** (`deploy.bat stable`) | ✅ 2026-12-09 — **SmarterMail 1.28.0** : `smartermail-1.28.0-php81.zip` (1 001 098 octets) dans `stable/`, non téléchargeable sans grant (`404`) ; release déclarée (`stable 1.28.0`, `released_at` 2026-12-09) ; tag annoté `v1.28.0` sur `9cee1e3` poussé avec `release/prod`. Confirmé par `--check` |
+| Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1`. deploy fait un `GET` de contrôle avant de construire : `401`/`403` arrête tout ; une autre réponse (route de lecture absente) n'est qu'un avertissement. ✅ 2026-12-09 : clé dédiée `smartermail-deploy` (IP `104.254.180.19`) acceptée par la production, `GET /api/v1/admin/releases?product=whmcs-smartermail` → `200`. ✅ 2026-12-09 : le `POST` a déclaré 1.28.0 à la première publication (relu par le `GET` de `--check`) |
 | Chaîne CDN (grant → fichier) | ✅ validée à la main : `200` / `403` falsifié / `404` absent |
 | Bout-en-bout WHMCS (clé → badge → refus hors fenêtre) | ❌ pas fait |
 | Hook `AfterModuleRenew` en vrai WHMCS | ❌ pas fait |
 
-**Le premier vrai `deploy.bat stable` n'a jamais tourné.** Faire un `--dry-run`
-avant, toujours.
+**1.28.0 est publiée (2026-12-09).** Ce qui n'a pas encore tourné, c'est le
+côté client : clé activée dans un vrai WHMCS, badge, téléchargement par un
+grant réel (section 7). Avant chaque publication : `--dry-run`, toujours.
 
 ---
 
@@ -132,8 +133,8 @@ cd ~/activation.astral360.com && php artisan grant:make whmcs-smartermail/stable
 Le grant est lié à l'IP ; le plus simple est de le forger pour l'hôte lui-même
 et de faire le `curl` depuis l'hôte.
 
-**Reste un fichier de test** : `release/whmcs-smartermail/stable/test-plomberie.txt`.
-À supprimer avant la mise en service.
+Le fichier de test `release/whmcs-smartermail/stable/test-plomberie.txt` a été
+supprimé : au `--check` du 2026-12-09, `stable/` ne contient que l'archive 1.28.0.
 
 ---
 
@@ -210,7 +211,11 @@ PowerShell (PSReadLine 2.0 de ce poste garde l'historique sur disque).
 
 ---
 
-## 7. Première publication réelle — ordre suggéré
+## 7. Publier une version — l'ordre suivi pour 1.28.0
+
+✅ Fait le 2026-12-09 pour **1.28.0**, dans cet ordre. Pour une version
+suivante, seules les commandes du point 2 sont à refaire (après avoir monté
+`MODVersion` et fusionné dans `release/prod`).
 
 ```powershell
 # 1. une fois : deploy.json privé, puis le compte FTP
@@ -224,9 +229,10 @@ tools\deploy.bat stable
 tools\deploy.bat --check
 ```
 
-`--check` signale `test-plomberie.txt` (reste de test) comme fichier étranger :
-à supprimer avant la mise en service.
-
-Puis seulement : activer une clé dans le WHMCS de dev et vérifier les trois
-états du badge — *à jour* → *MAJ disponible* → *hors fenêtre* avec le refus
-`update_not_covered`.
+**Prochaine étape (pas faite)** : activer une clé dans le WHMCS de dev,
+lancer le cron quotidien et vérifier les trois états du badge — *à jour* →
+*MAJ disponible* → *hors fenêtre* avec le refus `update_not_covered` — puis
+télécharger l'archive par un grant réel. Le nom de fichier demandé au
+`download-grant` est toujours `smartermail-<version>-php81.zip`, quelle que
+soit la version PHP du serveur (une seule archive couvre PHP 8.1 à 8.5) :
+ne jamais le dériver de `PHP_VERSION`.
