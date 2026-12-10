@@ -236,8 +236,8 @@ function _sm_dnsExtractTxt(array $rec): string
  * Vérifie le SPF du domaine.
  *
  * Logique :
- *   - configoption13 = mécanisme principal (affiché dans le guide DNS)
- *   - configoption18 = mécanismes secondaires (validation seulement, virgules)
+ *   - spf_primary du forfait = mécanisme principal (affiché dans le guide DNS)
+ *   - spf_secondary du forfait = mécanismes secondaires (validation seulement, virgules)
  *   - SPF est valide si le record TXT v=spf1 contient l'un des mécanismes
  *     acceptés (principal OU secondaires).
  *
@@ -372,8 +372,8 @@ function _sm_checkDkimDns(string $domain, array $smDkim, bool $forceRefresh = fa
  *   - vert   : les deux présents et corrects  (status='ok')
  *
  * Source des valeurs attendues :
- *   - configoption19 (Hôte Autodiscover attendu) — fallback sur serverhostname
- *   - configoption20 (Cible SRV Autodiscover)    — fallback sur serverhostname
+ *   - autodiscover_host du forfait (Hôte Autodiscover attendu) — fallback sur serverhostname
+ *   - srv_target du forfait (Cible SRV Autodiscover)    — fallback sur serverhostname
  *
  * Le record SRV est `_autodiscover._tcp.{domain}` qui pointe vers la cible
  * sur le port 443.
@@ -542,7 +542,7 @@ function _sm_checkAutodiscover(string $domain, array $params, bool $forceRefresh
  * — ce n'est pas le rôle du module de juger. On valide juste la présence
  * d'un record qui démarre par v=DMARC1.
  *
- * Si configoption21 = off, on retourne status='na' (vérification désactivée).
+ * Si dmarc_check du forfait = off, on retourne status='na' (vérification désactivée).
  */
 function _sm_checkDmarc(string $domain, array $params, bool $forceRefresh = false, bool $cacheOnly = false): array
 {

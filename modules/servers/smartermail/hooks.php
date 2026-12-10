@@ -49,10 +49,7 @@
  *
  *  Produit       : Hébergement courriel client.com
  *  Prix produit  : 6.00$/mois (= prix pour 1 tranche de 10 Go)
- *  configoption1 : 10 (GB par tranche)
- *  configoption2 : 2.00$ (EAS)
- *  configoption3 : 3.00$ (MAPI)
- *  configoption4 : 4.50$ (EAS+MAPI combiné)
+ *  Forfait       : 10 Go par tranche · EAS 2.00$ · MAPI 3.00$ · EAS+MAPI combiné 4.50$
  *  Utilisation   : 21 Go (= 3 tranches × 10 Go = 30 Go facturés)
  *  Boîtes EAS    : jean@client.com, marie@client.com
  *  Boîtes MAPI   : jean@client.com (jean a EAS+MAPI → tarif combiné)
@@ -75,7 +72,7 @@
  *  tblinvoices        → En-tête de la facture (id, total, duedate, etc.)
  *  tblinvoiceitems    → Lignes de la facture (description, amount, type, relid)
  *  tblhosting         → Services des clients (domain, diskusage, packageid, server)
- *  tblproducts        → Produits WHMCS (servertype, configoptionN)
+ *  tblproducts        → Produits WHMCS (servertype, configoption1 = forfait)
  *  tblservers         → Serveurs configurés (hostname, username, password, etc.)
  *  tblpricing         → Prix des produits (monthly, annually, etc.)
  */
@@ -467,19 +464,15 @@ add_hook('InvoiceCreation', 1, function (array $params) {
                 'tblhosting.id        as serviceid',
                 'tblhosting.domain',
                 'tblhosting.packageid',
-                // Paramètres du module (configoptionN)
-                'tblproducts.configoption1',    // GB par tranche
-                'tblproducts.configoption2',    // Prix EAS
-                'tblproducts.configoption3',    // Prix MAPI
-                'tblproducts.configoption4',    // Prix combiné EAS+MAPI
+                // Forfait du produit (seul réglage du module) — voir _sm_planIdFromConfig
+                'tblproducts.configoption1',    // « #<id> » (2.0)
+                'tblproducts.configoption24',   // ancien emplacement (produit pas encore migré)
                 // Infos du serveur SmarterMail pour la connexion API
                 'tblservers.hostname  as serverhostname',
                 'tblservers.secure    as serversecure',
                 'tblservers.port      as serverport',
                 'tblservers.username  as serverusername',
                 'tblservers.password  as serverpassword',
-                'tblproducts.configoption16',    // Seuil facturation EAS/MAPI (jours)
-                'tblproducts.configoption24',    // Forfait sélectionné (pont resolver)
                 'tblhosting.server  as serverid_raw'  // Clé pour la recherche dans tblserver_tenants
             )
             ->first();
@@ -489,19 +482,31 @@ add_hook('InvoiceCreation', 1, function (array $params) {
             continue;
         }
 
-        // Config résolue : forfait (configoption24) sinon options héritées. Contexte
-        // HOOK (lit $service->configoptionN). Byte-identique pour un produit sans forfait.
+        // Config du forfait du produit (contexte HOOK : lit $service->configoptionN).
         $pkg = _sm_packageFromServiceRow($service);
+
+        // Produit SANS forfait : on ne touche pas à la facture (elle reste au prix
+        // du produit, sans détail d'utilisation ni EAS/MAPI) et on le journalise pour
+        // que l'admin choisisse un forfait. Mieux vaut une ligne non détaillée qu'un
+        // montant calculé avec des valeurs inventées.
+        if (!_sm_hasPlan($pkg)) {
+            logActivity(sprintf(
+                'SmarterMail InvoiceCreation: product #%d of service #%d (%s) has no usable plan '
+                . '— invoice #%d line left at the product price. Select a plan on the product.',
+                (int) ($service->packageid ?? 0), $serviceId, $service->domain ?? '', $invoiceId
+            ));
+            continue;
+        }
 
         // ── Lecture des paramètres de facturation ─────────────────────────────
         //
-        // Ces valeurs sont configurées dans l'onglet "Module Settings" du produit.
+        // Ces valeurs viennent du forfait (addon « SmarterMail — Plans »).
         // On utilise des valeurs par défaut raisonnables en cas de valeur manquante.
         $gbPerTier     = max(1, ((int) $pkg['gb_per_tier']) ?: 10);
         $easPrice      = $pkg['price_eas'];
         $mapiPrice     = $pkg['price_mapi'];
         $combinedPrice = $pkg['price_bundle'];
-        // billing_threshold_days (co16) : seuil EAS/MAPI en jours (0 = désactivé → mode live)
+        // billing_threshold_days : seuil EAS/MAPI en jours (0 = désactivé → mode live)
         $lockDays      = max(0, (int) $pkg['billing_threshold_days']);
 
         // ── API SmarterMail : connexion pour la facturation EAS/MAPI ──────────
@@ -605,12 +610,10 @@ add_hook('InvoiceCreation', 1, function (array $params) {
         // Exemple : 31.50 Go, gbPerTier=10 → ceil(3.15) = 4 tranches → 40 Go facturés
         // (Étape 2) Charge de base via _sm_computeBaseCharge() — fonction PURE
         // partagée avec le tableau de bord client (mêmes chiffres des deux côtés).
-        // Sans réglage produit (mod_sm_product_settings), le modèle 'tiers' par
-        // défaut reproduit EXACTEMENT le calcul historique : tranches × prix,
-        // ligne Hosting réécrite. Un quota/overage ne s'active que si une ligne
-        // de réglage existe pour le produit (posée par la page addon, étape 5).
+        // Le forfait fixe le modèle (À l'usage = tranches × prix, ligne Hosting
+        // réécrite ; Fixe = ligne Hosting intacte) et le quota.
         $baseUnitPrice = (float) $item->amount;  // Prix produit (= prix/tranche ou forfait)
-        $psettings     = $pkg;  // sous-forme disque du forfait résolu (= product_settings en legacy)
+        $psettings     = $pkg;  // sous-forme disque du forfait résolu
         $charge        = _sm_computeBaseCharge($psettings, [
             'usageGB'       => $usageGB,
             'gbPerTier'     => $gbPerTier,
@@ -647,7 +650,7 @@ add_hook('InvoiceCreation', 1, function (array $params) {
             $hookLang['inv_usage_label'] ?? '%1$s Go utilisé · %2$d Tranche(s) × %3$d Go × %4$s',
             $usageFormatted,                                    // %1$s — utilisation en Go formatée
             $tiers,                                             // %2$d — nombre de tranches calculées
-            $gbPerTier,                                         // %3$d — Go par tranche (configoption1)
+            $gbPerTier,                                         // %3$d — Go par tranche (forfait)
             $invoiceCurrency . number_format($baseUnitPrice, 2) // %4$s — prix/tranche AVEC devise du client
         );
 
@@ -1191,15 +1194,14 @@ add_hook('InvoiceCancelled', 1, function (array $vars) {
  */
 add_hook('DailyCronJob', 1, function (array $params) {
 
-    // ── Provisionnement de la table des réglages produit ──────────────────────
-    // Crée mod_sm_product_settings si absente (idempotent, cache statique). La
-    // table est ainsi prête avant la première facture/édition, sans dépendre
-    // d'une première lecture. Sans réglage, tout produit conserve le comportement
-    // historique (tiers, quota 0).
+    // ── 2.0.0 : forfait des produits de configoption24 vers configoption1 ─────
+    // Idempotent (ne touche plus un produit déjà migré). Le resolver lit encore
+    // configoption24 d'ici là : ce rattrapage ne sert qu'à l'affichage de la page
+    // produit, si personne n'a ouvert l'addon depuis la mise à jour.
     try {
-        _sm_ensureProductSettingsTable();
+        _sm_migratePlanSlot();
     } catch (\Throwable $e) {
-        logActivity('SmarterMail DailyCronJob [ensureProductSettings] EXCEPTION: ' . $e->getMessage());
+        logActivity('SmarterMail DailyCronJob [migratePlanSlot] EXCEPTION: ' . $e->getMessage());
     }
 
     // ── Licence du module : heartbeat quotidien ───────────────────────────────

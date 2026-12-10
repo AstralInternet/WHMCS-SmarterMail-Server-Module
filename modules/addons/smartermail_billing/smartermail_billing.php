@@ -7,11 +7,10 @@
  *  Interface d'administration moderne (en-tête + onglets de vue, éditeur en
  *  ACCORDÉON, cartes arrondies) pour :
  *    • créer / modifier / supprimer des FORFAITS réutilisables (mod_sm_packages) ;
- *    • éditer les RÉGLAGES GLOBAUX du revendeur (mod_sm_settings) ;
- *    • conserver l'édition « héritée » par produit (mod_sm_product_settings).
+ *    • éditer les RÉGLAGES GLOBAUX du revendeur (mod_sm_settings).
  *
- *  Un produit référence un forfait via l'option de configuration « Forfait »
- *  (configoption24). Sans forfait, il conserve son comportement historique.
+ *  Un produit choisit son forfait dans son seul réglage de module, « Plan »
+ *  (configoption1 depuis 2.0.0). Sans forfait, il n'est ni créé ni refacturé.
  *
  *  Présentation : styles scopés `.smx-*` + Inter (CDN) + FontAwesome (fourni par
  *  WHMCS). Accordéon piloté par un petit JS vanilla (smxToggle / smxAll).
@@ -42,8 +41,7 @@ function smartermail_billing_config()
     return [
         'name'        => 'SmarterMail — Plans',
         'description' => 'Creates and manages SmarterMail plans (protocols, password, DNS, '
-            . 'disk & billing) in a modern interface, plus the global settings '
-            . 'and the per-product billing settings (legacy).',
+            . 'disk & billing) in a modern interface, plus the global settings.',
         'version'     => '2.2',
         'author'      => 'Astral Internet',
         'fields'      => [],
@@ -56,10 +54,9 @@ function smartermail_billing_config()
 function smartermail_billing_activate()
 {
     try {
-        _sm_ensureProductSettingsTable();
         _sm_ensurePackagesTable();
         _sm_ensureSettingsTable();
-        return ['status' => 'success', 'description' => 'Module activated — tables ready (plans, global settings, product settings).'];
+        return ['status' => 'success', 'description' => 'Module activated — tables ready (plans, global settings).'];
     } catch (\Throwable $e) {
         return ['status' => 'error', 'description' => 'Activation error: ' . $e->getMessage()];
     }
@@ -388,7 +385,6 @@ function _sm_billing_header(string $active): string
     $tabs = [
         'packages' => 'Plans',
         'global'   => 'Global settings',
-        'products' => 'Product settings <span class="smx-sub">(legacy)</span>',
         'license'  => 'Licence',
     ];
 
@@ -645,23 +641,12 @@ function _sm_billing_packagesList(string $csrf): string
     $base     = 'addonmodules.php?module=smartermail_billing&view=packages';
     $packages = _sm_listPackages();
 
-    // Nombre de produits liés à chaque forfait (via configoption24 parsé).
-    $tally = [];
-    try {
-        $prods = Capsule::table('tblproducts')->where('servertype', 'smartermail')->get(['configoption24']);
-        foreach ($prods as $pr) {
-            $pkgId = _sm_parsePackageId((string) ($pr->configoption24 ?? ''));
-            if ($pkgId > 0) {
-                $tally[$pkgId] = ($tally[$pkgId] ?? 0) + 1;
-            }
-        }
-    } catch (\Throwable $e) {
-        // best-effort
-    }
+    // Nombre de produits liés à chaque forfait (null = illisible : suppression bloquée).
+    $tally = _sm_productPlanTally();
 
     $h  = '<p class="smx-lead">Create reusable plans. A product references one through the '
-        . '<strong>"Plan"</strong> option in its module settings. With no plan selected, the product '
-        . 'keeps its original behaviour.</p>';
+        . '<strong>"Plan"</strong> setting in its module settings. A product without a plan cannot be '
+        . 'provisioned or billed, so a plan used by a product cannot be deleted.</p>';
     $h .= '<p style="margin:0 0 16px;"><a class="smx-btn smx-btn-primary" href="' . $base . '&create=1">'
         . '<i class="fas fa-plus"></i> Create a plan</a></p>';
 
@@ -680,10 +665,10 @@ function _sm_billing_packagesList(string $csrf): string
         $quota = ((int) $p->quota_gb > 0) ? ((int) $p->quota_gb . ' GB') : 'unlimited';
         $mbox  = ((int) $p->max_mailbox_size_gb > 0) ? ((int) $p->max_mailbox_size_gb . ' GB') : 'unlimited';
         $used  = (int) ($tally[(int) $p->id] ?? 0);
-        // Sans apostrophe : ce texte finit dans un confirm('…') JS.
-        $confirm = $used > 0
-            ? 'This plan is used by ' . $used . ' product(s), which will fall back to their individual options. Delete anyway?'
-            : 'Delete this plan?';
+        // Suppression possible seulement si aucun produit ne l'utilise (et si on a pu le vérifier).
+        $canDelete = ($tally !== null && $used === 0);
+        $delTitle  = $tally === null ? 'Cannot check which products use this plan'
+            : ($used > 0 ? 'Used by ' . $used . ' product(s): select another plan on them first' : 'Delete');
 
         $h .= '<tr>';
         $h .= '<td style="color:#94a3b8;">' . (int) $p->id . '</td>';
@@ -691,15 +676,17 @@ function _sm_billing_packagesList(string $csrf): string
         $h .= '<td><span class="smx-tag">' . _sm_billing_h($type) . '</span></td>';
         $h .= '<td>' . _sm_billing_h($quota) . '</td>';
         $h .= '<td>' . _sm_billing_h($mbox) . '</td>';
-        $h .= '<td>' . ($used > 0 ? '<span class="smx-pill">' . $used . '</span>' : '<span class="smx-pill mut">0</span>') . '</td>';
+        $h .= '<td>' . ($tally === null ? '<span class="smx-pill mut">?</span>'
+            : ($used > 0 ? '<span class="smx-pill">' . $used . '</span>' : '<span class="smx-pill mut">0</span>')) . '</td>';
         $h .= '<td style="text-align:right;white-space:nowrap;">';
         $h .= '<a class="smx-btn smx-btn-ghost sm" href="' . $base . '&edit=' . (int) $p->id . '"><i class="fas fa-edit"></i> Edit</a> ';
         $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing" style="display:inline;" '
-            . 'onsubmit="return confirm(\'' . _sm_billing_h($confirm) . '\');">';
+            . 'onsubmit="return confirm(\'Delete this plan?\');">';
         $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
         $h .= '<input type="hidden" name="action" value="deletepackage">';
         $h .= '<input type="hidden" name="id" value="' . (int) $p->id . '">';
-        $h .= '<button type="submit" class="smx-btn smx-btn-danger sm" title="Delete"><i class="fas fa-trash"></i></button>';
+        $h .= '<button type="submit" class="smx-btn smx-btn-danger sm" title="' . _sm_billing_h($delTitle) . '"'
+            . ($canDelete ? '' : ' disabled') . '><i class="fas fa-trash"></i></button>';
         $h .= '</form></td></tr>';
     }
     return $h . '</tbody></table></div></div>';
@@ -800,7 +787,7 @@ function _sm_billing_packageEditor(?object $row, string $csrf, bool $easMapiAvai
         . $fg('Outbound IP',
             '<input type="text" name="outbound_ip" value="' . $v('outbound_ip', 'default') . '" class="smx-inp">',
             '"default" = the server\'s default IP (otherwise a dedicated IP).')
-        . '<div style="margin-top:2px;">' . $chkCard('delete_on_terminate', 'Delete the SmarterMail account on termination', $ck('delete_on_terminate', 1), true) . '</div>'
+        . '<div style="margin-top:2px;">' . $chkCard('delete_on_terminate', 'Delete the mail data on termination (otherwise the files stay on disk)', $ck('delete_on_terminate', 1), true) . '</div>'
         . '</div>';
 
     // (Section « Mot de passe » déplacée vers les Réglages globaux : politique UNIQUE
@@ -944,167 +931,6 @@ function _sm_billing_globalForm(string $csrf): string
 
 
 // ============================================================================
-//  VUE — Réglages produits (hérité : mod_sm_product_settings)
-// ============================================================================
-
-/**
- * Applique la limite disque (maxSize) au serveur SmarterMail pour TOUS les
- * services actifs d'un produit (parc déjà provisionné avant l'activation d'un quota).
- *
- * @param  int   $productId
- * @return array ['ok'=>int, 'fail'=>int, 'total'=>int]
- */
-function _sm_billing_applyLimits(int $productId): array
-{
-    require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailApi.php';
-
-    $settings     = _sm_getProductSettings($productId);
-    $maxSizeBytes = _sm_quotaMaxSizeBytes($settings);
-
-    $services = Capsule::table('tblhosting')
-        ->join('tblservers', 'tblhosting.server', '=', 'tblservers.id')
-        ->where('tblhosting.packageid', $productId)
-        ->where('tblhosting.domainstatus', 'Active')
-        ->get([
-            'tblhosting.domain',
-            'tblservers.hostname', 'tblservers.secure', 'tblservers.port',
-            'tblservers.username as sa_user', 'tblservers.password as sa_pass',
-        ]);
-
-    $ok = 0;
-    $fail = 0;
-    foreach ($services as $svc) {
-        $domain = strtolower(trim((string) $svc->domain));
-        if ($domain === '' || empty($svc->hostname)) {
-            $fail++;
-            continue;
-        }
-        try {
-            $api = new SmarterMailApi(
-                (string) $svc->hostname,
-                (bool) $svc->secure,
-                (int) ($svc->port ?: ($svc->secure ? 443 : 80))
-            );
-            $pwd     = html_entity_decode((string) decrypt($svc->sa_pass), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $saToken = $api->loginSysAdmin((string) $svc->sa_user, $pwd);
-            if (!$saToken) {
-                $fail++;
-                continue;
-            }
-            $resp = $api->setDomainSettings($domain, ['maxSize' => $maxSizeBytes], $saToken);
-            if ($resp['success'] ?? false) {
-                $ok++;
-            } else {
-                $fail++;
-            }
-        } catch (\Throwable $e) {
-            $fail++;
-        }
-    }
-
-    logActivity(sprintf(
-        'SmarterMail [billing-addon] maxSize applied to product #%d: %d OK, %d failed / %d active.',
-        $productId, $ok, $fail, count($services)
-    ));
-    return ['ok' => $ok, 'fail' => $fail, 'total' => count($services)];
-}
-
-/** Carte d'un produit (réglages hérités mod_sm_product_settings + actions). */
-function _sm_billing_productForm($product, array $s, int $activeCount, string $csrf): string
-{
-    $pid  = (int) $product->id;
-    $name = _sm_billing_h((string) $product->name);
-    $e    = fn($k) => _sm_billing_h((string) ($s[$k] ?? ''));
-
-    $modelOpt = function (string $val, string $label) use ($s): string {
-        $sel = (($s['billing_model'] ?? 'tiers') === $val) ? ' selected' : '';
-        return '<option value="' . $val . '"' . $sel . '>' . _sm_billing_h($label) . '</option>';
-    };
-    $modeOpt = function (string $val, string $label) use ($s): string {
-        $sel = (($s['overage_mode'] ?? 'notify') === $val) ? ' selected' : '';
-        return '<option value="' . $val . '"' . $sel . '>' . _sm_billing_h($label) . '</option>';
-    };
-
-    $h  = '<div class="smx-card"><div class="smx-card-head" style="display:flex;align-items:center;gap:10px;">'
-        . '<span style="font-size:15px;font-weight:700;">' . $name . '</span>'
-        . '<span class="smx-tag">#' . $pid . '</span>'
-        . '<span class="smx-sub" style="margin-left:auto;">' . $activeCount . ' active service(s)</span></div>';
-    $h .= '<div class="smx-card-body">';
-    $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing">';
-    $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
-    $h .= '<input type="hidden" name="action" value="savesettings">';
-    $h .= '<input type="hidden" name="product_id" value="' . $pid . '">';
-    $h .= '<input type="hidden" name="per_mailbox_price" value="' . $e('per_mailbox_price') . '">';
-    $h .= '<input type="hidden" name="included_gb" value="' . $e('included_gb') . '">';
-    $h .= '<input type="hidden" name="included_mailboxes" value="' . $e('included_mailboxes') . '">';
-
-    $h .= '<div class="smx-g3">';
-    $h .= '<div><label class="smx-lbl">Billing model</label><select name="billing_model" class="smx-inp">'
-        . $modelOpt('tiers', 'Disk tranches (original)') . $modelOpt('flat', 'Flat rate') . '</select></div>';
-    $h .= '<div><label class="smx-lbl">Disk quota (GB)</label><input type="number" min="0" step="1" name="quota_gb" value="'
-        . $e('quota_gb') . '" class="smx-inp"><p class="smx-hint">0 = unlimited.</p></div>';
-    $h .= '<div><label class="smx-lbl">Overage mode</label><select name="overage_mode" class="smx-inp">'
-        . $modeOpt('block', 'Block (server maxSize)') . $modeOpt('bill', 'Bill the overage') . $modeOpt('notify', 'Alert only')
-        . '</select></div>';
-    $h .= '</div>';
-    $h .= '<div class="smx-g2" style="margin-top:14px;">';
-    $h .= '<div><label class="smx-lbl">Overage tranche price ($)</label><input type="number" min="0" step="0.01" name="overage_price" value="'
-        . $e('overage_price') . '" class="smx-inp"><p class="smx-hint">"Bill" mode only.</p></div>';
-    $h .= '<div><label class="smx-lbl">Alert threshold (%)</label><input type="number" min="1" max="100" step="1" name="notify_threshold_pct" value="'
-        . $e('notify_threshold_pct') . '" class="smx-inp"></div>';
-    $h .= '</div>';
-    $h .= '<div style="margin-top:16px;"><button type="submit" class="smx-btn smx-btn-primary"><i class="fas fa-save"></i> Save</button></div>';
-    $h .= '</form>';
-
-    // Actions annexes : appliquer au parc + convertir en forfait.
-    $h .= '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid #eef2f7;">';
-    $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing" '
-        . 'onsubmit="return confirm(\'Apply the disk limit of this product to its ' . $activeCount . ' active service(s)?\');" style="display:inline;">';
-    $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
-    $h .= '<input type="hidden" name="action" value="applylimits">';
-    $h .= '<input type="hidden" name="product_id" value="' . $pid . '">';
-    $h .= '<button type="submit" class="smx-btn smx-btn-ghost sm"' . ($activeCount > 0 ? '' : ' disabled')
-        . '><i class="fas fa-server"></i> Apply to active services</button></form>';
-    $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing" '
-        . 'onsubmit="return confirm(\'Create a plan from the current configuration of this product, and link it if no plan is selected yet?\');" style="display:inline;">';
-    $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
-    $h .= '<input type="hidden" name="action" value="convertproduct">';
-    $h .= '<input type="hidden" name="product_id" value="' . $pid . '">';
-    $h .= '<button type="submit" class="smx-btn smx-btn-ghost sm"><i class="fas fa-magic"></i> Convert to plan</button></form>';
-    $h .= '<span class="smx-hint" style="margin:0;">"Apply" pushes <code>maxSize</code> (block mode). "Convert" creates a plan that reflects these options.</span>';
-    $h .= '</div>';
-
-    return $h . '</div></div>';
-}
-
-/** Vue « Réglages produits (hérité) » : une carte par produit smartermail. */
-function _sm_billing_productsView(string $csrf): string
-{
-    $products = Capsule::table('tblproducts')
-        ->where('servertype', 'smartermail')
-        ->orderBy('name')
-        ->get(['id', 'name']);
-
-    $html = '<p class="smx-lead">Per-product billing settings ("legacy" model, table <code>mod_sm_product_settings</code>) — '
-        . 'used for products <strong>without a plan</strong>. Without settings, a product keeps its original behaviour.</p>';
-
-    if (count($products) === 0) {
-        return $html . _sm_billing_alert('info', 'No product with the "smartermail" server type was found.');
-    }
-
-    foreach ($products as $p) {
-        $s           = _sm_getProductSettings((int) $p->id);
-        $activeCount = (int) Capsule::table('tblhosting')
-            ->where('packageid', $p->id)
-            ->where('domainstatus', 'Active')
-            ->count();
-        $html .= _sm_billing_productForm($p, $s, $activeCount, $csrf);
-    }
-    return $html;
-}
-
-
-// ============================================================================
 //  SORTIE — routeur + traitement des POST
 // ============================================================================
 
@@ -1120,6 +946,11 @@ function smartermail_billing_output($vars)
     }
     $csrf   = (string) $_SESSION['sm_billing_csrf'];
     $notice = '';
+
+    // 2.0.0 : le forfait des produits passe de configoption24 à configoption1. Cette
+    // page est la première ouverte après une mise à jour en un clic : on le fait ici
+    // (idempotent), pour que la page produit affiche le bon forfait.
+    _sm_migratePlanSlot();
 
     // ── Mise à jour du module : appel AJAX de la fenêtre de confirmation ────
     // Traité AVANT tout rendu, et répond en JSON (la fonction ne revient pas).
@@ -1153,9 +984,13 @@ function smartermail_billing_output($vars)
                     : _sm_billing_alert('danger', 'Save failed (missing name? See the activity log).');
 
             } elseif ($action === 'deletepackage') {
-                $notice = _sm_deletePackage((int) ($_POST['id'] ?? 0))
+                $delId  = (int) ($_POST['id'] ?? 0);
+                $inUse  = (int) ((_sm_productPlanTally() ?? [])[$delId] ?? 0);
+                $notice = _sm_deletePackage($delId)
                     ? _sm_billing_alert('success', 'Plan deleted.')
-                    : _sm_billing_alert('danger', 'Deletion failed (see the activity log).');
+                    : _sm_billing_alert('danger', $inUse > 0
+                        ? 'This plan is used by ' . $inUse . ' product(s). Select another plan on them first.'
+                        : 'Deletion failed (see the activity log).');
 
             } elseif ($action === 'saveglobal') {
                 $ns = [];
@@ -1176,22 +1011,6 @@ function smartermail_billing_output($vars)
                     'pwd_require_special' => !empty($_POST['pwd_require_special']),
                 ]);
                 $notice = _sm_billing_alert('success', 'Global settings saved.');
-
-            } elseif ($action === 'savesettings') {
-                $pid = (int) ($_POST['product_id'] ?? 0);
-                $notice = ($pid > 0 && _sm_saveProductSettings($pid, $_POST))
-                    ? _sm_billing_alert('success', 'Settings for product #' . $pid . ' saved.')
-                    : _sm_billing_alert('danger', 'Save failed (see the activity log).');
-
-            } elseif ($action === 'applylimits') {
-                $pid = (int) ($_POST['product_id'] ?? 0);
-                if ($pid > 0) {
-                    $r = _sm_billing_applyLimits($pid);
-                    $notice = _sm_billing_alert(
-                        $r['fail'] > 0 ? 'warning' : 'success',
-                        sprintf('Limits applied: %d OK, %d failed, out of %d active service(s).', $r['ok'], $r['fail'], $r['total'])
-                    );
-                }
 
             } elseif ($action === 'activatelicense') {
                 $r = _sm_activationActivate((string) ($_POST['license_key'] ?? ''));
@@ -1218,21 +1037,14 @@ function smartermail_billing_output($vars)
                     $notice = _sm_billing_alert('warning', $msg
                         . ' The module keeps working normally, without updates.');
                 }
-
-            } elseif ($action === 'convertproduct') {
-                $pid   = (int) ($_POST['product_id'] ?? 0);
-                $newId = _sm_billing_convertProduct($pid);
-                $notice = $newId > 0
-                    ? _sm_billing_alert('success', 'Product #' . $pid . ' converted to plan #' . $newId
-                        . ' (linked to the product if no plan was selected). Review it in the "Plans" tab.')
-                    : _sm_billing_alert('danger', 'Conversion failed (see the activity log).');
             }
         }
     }
 
     // Routage des vues.
     $view = (string) ($_GET['view'] ?? 'packages');
-    if (!in_array($view, ['packages', 'global', 'products', 'license'], true)) {
+    // (« products », l'ancien onglet hérité, retombe ici sur les forfaits.)
+    if (!in_array($view, ['packages', 'global', 'license'], true)) {
         $view = 'packages';
     }
 
@@ -1263,9 +1075,6 @@ function smartermail_billing_output($vars)
     $body = $notice;
     if ($view === 'global') {
         $body .= _sm_billing_globalForm($csrf);
-
-    } elseif ($view === 'products') {
-        $body .= _sm_billing_productsView($csrf);
 
     } elseif ($view === 'license') {
         $body .= _sm_billing_licenseForm($csrf);
@@ -1304,95 +1113,4 @@ function smartermail_billing_output($vars)
       echo '<div class="alert alert-danger"><strong>SmarterMail — Plans module error:</strong> '
           . htmlspecialchars($e->getMessage()) . '</div>';
   }
-}
-
-
-// ============================================================================
-//  CONVERSION produit → forfait (config héritée → nouveau forfait + liaison)
-// ============================================================================
-
-/**
- * Convertit un produit (config héritée : configoptions + mod_sm_product_settings)
- * en un FORFAIT réutilisable, puis lie le produit au nouveau forfait (via
- * configoption24) UNIQUEMENT s'il n'en a pas déjà un — ne jamais écraser un choix.
- *
- * Les offres EAS/MAPI sont enregistrées à leur valeur BRUTE (co14/co15), sans le
- * repli de disponibilité globale (le forfait garde l'intention du produit).
- *
- * @param  int $productId
- * @return int Id du nouveau forfait (>0) ou 0 en cas d'échec.
- */
-function _sm_billing_convertProduct(int $productId): int
-{
-    if ($productId <= 0) {
-        return 0;
-    }
-    try {
-        $p = Capsule::table('tblproducts')
-            ->where('id', $productId)
-            ->where('servertype', 'smartermail')
-            ->first();
-        if (!$p) {
-            return 0;
-        }
-
-        $co = [];
-        for ($i = 1; $i <= 24; $i++) {
-            $k = 'configoption' . $i;
-            $co[$k] = $p->$k ?? null;
-        }
-
-        // Config normalisée (champs non-offre + sous-forme disque via product_settings).
-        $norm = _sm_legacyConfigToPackage($co, ['pid' => $productId]);
-        // Les produits hérités sont TOUJOURS à l'usage (billing_model 'tiers') → 'usage'.
-        $plan = 'usage';
-
-        $data = [
-            'name'                   => mb_substr('Converted — ' . (string) $p->name, 0, 190),
-            'offer_eas'              => (($co['configoption14'] ?? 'on') === 'on') ? 1 : 0,
-            'offer_mapi'             => (($co['configoption15'] ?? 'on') === 'on') ? 1 : 0,
-            'price_eas'              => $norm['price_eas'],
-            'price_mapi'             => $norm['price_mapi'],
-            'price_bundle'           => $norm['price_bundle'],
-            'billing_threshold_days' => (int) ($co['configoption16'] ?? 0),
-            'gb_per_tier'            => max(1, (int) ($co['configoption1'] ?? 10)),
-            'domain_path'            => $norm['domain_path'],
-            'outbound_ip'            => $norm['outbound_ip'],
-            'max_users'              => $norm['max_users'],
-            'max_domain_aliases'     => $norm['max_domain_aliases'],
-            'delete_on_terminate'    => $norm['delete_on_terminate'] ? 1 : 0,
-            'pwd_min_len'            => $norm['pwd_min_len'],
-            'pwd_require_upper'      => $norm['pwd_require_upper'] ? 1 : 0,
-            'pwd_require_lower'      => 0,
-            'pwd_require_digit'      => $norm['pwd_require_digit'] ? 1 : 0,
-            'pwd_require_special'    => $norm['pwd_require_special'] ? 1 : 0,
-            'spf_primary'            => $norm['spf_primary'],
-            'spf_secondary'          => $norm['spf_secondary'],
-            'autodiscover_host'      => $norm['autodiscover_host'],
-            'srv_target'             => $norm['srv_target'],
-            'dmarc_check'            => $norm['dmarc_check'] ? 1 : 0,
-            'dmarc_rua'              => $norm['dmarc_rua'],
-            'dmarc_policy'           => $norm['dmarc_policy'],
-            'plan_type'              => $plan,
-            'quota_gb'               => $norm['quota_gb'],
-            'max_mailbox_size_gb'    => 0,
-            'overage_price'          => $norm['overage_price'],
-            'notify_threshold_pct'   => $norm['notify_threshold_pct'],
-        ];
-
-        $newId = _sm_savePackage(null, $data);
-        if ($newId <= 0) {
-            return 0;
-        }
-
-        // Lier le produit au forfait SEULEMENT s'il n'en référence pas déjà un.
-        if (_sm_parsePackageId((string) ($co['configoption24'] ?? '')) <= 0) {
-            Capsule::table('tblproducts')->where('id', $productId)->update(['configoption24' => (string) $newId]);
-        }
-        logActivity('SmarterMail [plans] Product #' . $productId . ' converted to plan #' . $newId . '.');
-        return $newId;
-    } catch (\Throwable $e) {
-        logActivity('SmarterMail [plans] conversion of product #' . $productId . ' failed: ' . $e->getMessage());
-        return 0;
-    }
 }

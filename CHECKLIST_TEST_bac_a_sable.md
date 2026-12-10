@@ -10,6 +10,21 @@
 
 ---
 
+## ★ 2.0.0 — forfait obligatoire (à passer sur DEV avant la prod)
+
+*Les 23 anciens réglages du produit sont retirés ; « Plan » devient le seul réglage (configoption1).*
+
+- [ ] **Avant la mise à jour** : noter `configoption1` et `configoption24` de chaque produit SmarterMail.
+- [ ] Mettre à jour, ouvrir l'addon → journal d'activité : « Product #N: plan #X moved to the "Plan" setting » pour chaque produit qui avait un forfait. En base : `configoption1` = `#X`, `configoption24` inchangé.
+- [ ] Page produit → **Module Settings** : un seul réglage **« Plan »**, le bon forfait sélectionné. Enregistrer sans rien changer → `configoption1` reste `#X`.
+- [ ] **Facture** d'un service actif → mêmes lignes et montants qu'au cycle précédent.
+- [ ] **Résiliation** d'un service de test → les données suivent « Delete … on termination » **du forfait** (avant : l'ancienne case du produit).
+- [ ] **Alias de domaine** : le bloc et la limite suivent « Number of domain aliases » **du forfait**.
+- [ ] Produit de test **sans forfait** : Create refusé (« This product has no SmarterMail plan… ») ; facture laissée au prix du produit + ligne au journal.
+- [ ] Addon → Plans : bouton de suppression **désactivé** sur un forfait utilisé.
+
+---
+
 ## 0. Préparation
 
 - [ ] Déployer le code sur le bac-à-sable et **vider OPcache / redémarrer php-fpm** (le cron tourne en CLI, l'admin en fpm — les deux doivent recharger).
@@ -18,11 +33,12 @@
 
 ## 1. 🧪 Garde-fou byte-identique (LE prérequis)
 
-- [ ] `php tools/diag_packages.php` → **« ✓ BYTE-IDENTIQUE — 0 écart »**.
-      *Si écart : ne pas déployer en prod, corriger `_sm_legacyConfigToPackage` d'abord.*
+- [ ] ~~`php tools/diag_packages.php`~~ — retiré en 2.0.0 (plus de conversion des anciens réglages).
 - [ ] `php tools/diag_billing.php <serviceid>` → connexion API OK, admin localAPI OK.
 
 ## 2. 🔒 Non-régression — produit SANS forfait (comportement historique)
+
+> **Obsolète depuis 2.0.0** : un produit sans forfait n'est plus servi (voir ★ ci-dessus).
 
 *Sur un produit dont l'option « Forfait » = « (Hérité) » — donc tout le parc actuel.*
 
@@ -63,11 +79,9 @@
 - [ ] Réactiver → EAS/MAPI **réapparaît**.
 - [ ] **Nameservers** : renseigner tes NS → l'onglet du guide DNS se **pré-sélectionne** selon les NS du domaine du client.
 
-## 7. 🔁 Bouton « Convertir en forfait »
+## 7. ~~🔁 Bouton « Convertir en forfait »~~
 
-- [ ] Onglet « Réglages produits (hérité) » → sur un produit hérité, cliquer **« Convertir en forfait »**.
-- [ ] Un forfait « Converti — <produit> » est créé, reflétant la config actuelle ; le produit y est **lié** (si aucun forfait n'était sélectionné).
-- [ ] Vérifier dans l'onglet « Forfaits » que les valeurs correspondent à la config d'origine.
+Retiré en 2.0.0, avec l'onglet « Réglages produits (hérité) » de l'addon : plus rien à tester.
 
 ## 8. 🆕 Nouvelles règles
 

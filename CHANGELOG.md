@@ -10,6 +10,73 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [2.0.0] - non publiée
+
+**Version majeure : le forfait devient obligatoire.** Les 23 réglages individuels du produit et
+leur repli « hérité » disparaissent : un produit SmarterMail n'a plus qu'un réglage, son
+**forfait**. Seul le parc d'Astral utilise le module, et ses deux produits ont déjà un forfait.
+
+> **Avant de mettre à jour :** vérifier sur chaque forfait les deux champs que la 1.x ignorait
+> (voir *Corrigé*) — *Delete the mail data on termination* et *Number of domain aliases*. Ils
+> s'appliquent dès la 2.0.0.
+
+### Retiré — les 23 réglages « hérités » du produit
+
+- `smartermail_ConfigOptions()` ne déclare plus qu'un réglage, **Plan**. WHMCS numérote les
+  réglages par position : il passe donc de `configoption24` à `configoption1`, avec des valeurs
+  `#<id>` (le `#` le distingue de l'ancien `configoption1`, « Go par tranche »).
+- Supprimés : `_sm_legacyConfigToPackage()` (conversion des anciens réglages), la lecture de
+  `mod_sm_product_settings` (`_sm_getProductSettings()`, `_sm_ensureProductSettingsTable()`,
+  `_sm_productSettingsDefaults()`) et l'outil `tools/diag_packages.php`. La table reste en base,
+  intacte ; plus rien ne la crée ni ne la lit.
+- Onglet **Product settings (legacy)** de l'addon, avec ses actions *Save*, *Apply to active
+  services* et *Convert to plan*, et `_sm_saveProductSettings()`. Un ancien lien
+  `&view=products` affiche l'onglet *Plans*.
+
+### Modifié — produit sans forfait
+
+Un produit sans forfait (aucun choisi, ou forfait introuvable) n'emprunte plus d'anciens réglages :
+
+- **Create** et **ChangePackage** refusent, avec un message (`err_no_plan`, fr/en) et une ligne
+  au journal d'activité.
+- **Facture** : le hook laisse la ligne au prix du produit, sans détail d'usage ni EAS/MAPI, et
+  l'inscrit au journal.
+- **Espace client** : rien de facturable n'est proposé (ni EAS/MAPI, ni alias de domaine) ;
+  **Terminate** conserve les fichiers.
+- Un **forfait utilisé** par un produit ne peut plus être supprimé (bouton désactivé dans la
+  liste, refus aussi dans `_sm_deletePackage()`).
+
+### Ajouté — migration automatique du forfait
+
+`_sm_migratePlanSlot()` recopie le forfait de chaque produit SmarterMail de `configoption24` vers
+`configoption1` (`#<id>`). Elle tourne à l'ouverture de l'addon (la première page après une mise
+à jour en un clic), de la page produit et au cron quotidien. Idempotente : un produit migré, un
+produit sans forfait ou un produit dont le choix est vide ne sont pas touchés. Tant qu'un produit
+n'est pas migré, le module lit encore son forfait en `configoption24`, que la migration n'efface
+pas.
+
+> **Retour en arrière :** une 1.x relit `configoption24`. Un produit réenregistré en 2.0.0 peut
+> l'avoir perdu (WHMCS réécrit les réglages du produit) ; la 1.x lirait alors le n° de forfait
+> comme une taille de tranche. Restaurer la base plutôt que de revenir en 1.x.
+
+### Corrigé — deux champs du forfait étaient ignorés
+
+- **Résiliation** : `smartermail_TerminateAccount()` lisait l'ancien réglage du produit
+  (`configoption8`), même quand le produit avait un forfait. Elle suit maintenant le champ du
+  forfait, renommé *Delete the mail data on termination* (le domaine est toujours retiré ; la
+  case décide des fichiers).
+- **Alias de domaine** : l'espace client, l'ajout et la suppression lisaient `configoption17`. Ils
+  suivent maintenant *Number of domain aliases* du forfait.
+
+### Outils et documentation
+
+- `tools/test_billing_forfaits.php` : 78 assertions (83 en mode `masked`) — choix du forfait
+  (2.0, 1.x non migré, sans forfait), migration, décompte par forfait, suppression protégée.
+- `tools/diag_billing.php` et `tools/diag_proto_usage.php` lisent le forfait (avant : les anciens
+  réglages).
+- Documentation fr/en : `configuration.md` décrit les champs du forfait ; installation,
+  facturation, espace client et administration mis à jour.
+
 ## [1.31.0] - non publiée
 
 ### Ajouté — signature des archives (comme Toolbox et WSA)

@@ -132,8 +132,7 @@ $svc = Capsule::table('tblhosting')
         'tblhosting.domain', 'tblhosting.domainstatus', 'tblhosting.billingcycle',
         'tblhosting.packageid',
         'tblproducts.servertype',
-        'tblproducts.configoption2', 'tblproducts.configoption3',
-        'tblproducts.configoption4', 'tblproducts.configoption16',
+        'tblproducts.configoption1', 'tblproducts.configoption24',  // forfait (2.0 / avant migration)
         'tblservers.hostname', 'tblservers.secure', 'tblservers.port',
         'tblservers.username', 'tblservers.password'
     )
@@ -144,14 +143,25 @@ if (!$svc) {
     exit(1);
 }
 $isSmarterMail = ($svc->servertype === 'smartermail');
-$lockDays      = (int) ($svc->configoption16 ?: 0);
+
+// Forfait du produit (seule source des réglages depuis 2.0.0). Lecture DIRECTE de
+// mod_sm_packages : le resolver pourrait créer une table ou journaliser.
+require_once $ROOT . '/modules/servers/smartermail/lib/SmarterMailPackages.php';
+$planId = _sm_planIdFromConfig(['configoption1' => $svc->configoption1, 'configoption24' => $svc->configoption24]);
+$plan   = ($planId > 0 && Capsule::schema()->hasTable('mod_sm_packages'))
+    ? Capsule::table('mod_sm_packages')->where('id', $planId)->where('is_deleted', 0)->first()
+    : null;
+$lockDays      = $plan ? (int) $plan->billing_threshold_days : 0;
 dline('Domaine', (string) $svc->domain);
 dline('Statut', (string) $svc->domainstatus);
 dline('Cycle de facturation', (string) $svc->billingcycle);
 dline('servertype', (string) $svc->servertype . ($isSmarterMail ? ' ✓' : ' ✗ (PAS ce module !)'));
-dline('Prix EAS / MAPI / combo', sprintf('%.2f / %.2f / %.2f',
-    (float) $svc->configoption2, (float) $svc->configoption3, (float) $svc->configoption4));
-dline('Seuil (configoption16)', $lockDays
+dline('Forfait', $plan ? ('#' . $planId . ' — ' . $plan->name . ' ✓')
+    : ($planId > 0 ? '#' . $planId . ' introuvable ✗' : 'aucun ✗')
+    . ($plan ? '' : ' → facture laissée au prix du produit, sans EAS/MAPI'));
+dline('Prix EAS / MAPI / combo', $plan ? sprintf('%.2f / %.2f / %.2f',
+    (float) $plan->price_eas, (float) $plan->price_mapi, (float) $plan->price_bundle) : '—');
+dline('Seuil (billing_threshold_days)', $lockDays
     . ($lockDays >= 1 ? '  → Phase 1 (DB) + rollover + seeding ACTIFS' : '  → mode live (Phase 1/seeding OFF)'));
 
 require_once $ROOT . '/modules/servers/smartermail/lib/SmarterMailProtoUsage.php';
@@ -160,30 +170,19 @@ $pStart = $period['start'] ?? null;
 $pEnd   = $period['end'] ?? null;
 dline('Période courante', dnull($pStart) . ' → ' . dnull($pEnd));
 
-// ── 4b. Réglages produit (mod_sm_product_settings) — LECTURE DIRECTE ──────
-// On lit la table sans passer par _sm_getProductSettings() (qui créerait la
-// table) pour préserver le caractère 100 % lecture seule du diagnostic.
+// ── 4b. Disque & facturation du forfait (lecture directe, voir ci-dessus) ──
 $pid = (int) $svc->packageid;
-dhead("Réglages produit #$pid (mod_sm_product_settings)");
-if (!Capsule::schema()->hasTable('mod_sm_product_settings')) {
-    dline('Table', 'absente → tous les produits en défauts (tiers, quota 0). '
-        . 'Sera créée au prochain DailyCronJob / à la 1re lecture.');
+dhead("Disque & facturation — forfait du produit #$pid");
+if (!$plan) {
+    dline('Forfait', 'aucun → la facture n\'est pas modifiée par le module');
 } else {
-    $ps = Capsule::table('mod_sm_product_settings')->where('product_id', $pid)->first();
-    if (!$ps) {
-        dline('Ligne dédiée', 'NON → défauts (comportement historique : tiers, quota 0)');
-    } else {
-        $q = (int) $ps->quota_gb;
-        dline('Modèle de facturation', (string) $ps->billing_model);
-        dline('Quota disque', $q > 0 ? ($q . ' Go (overage=' . $ps->overage_mode . ')') : 'illimité (0)');
-        if ($q > 0) {
-            dline('  prix excédent / seuil alerte', sprintf('%.2f / %d%%',
-                (float) $ps->overage_price, (int) $ps->notify_threshold_pct));
-        }
-        if (in_array($ps->billing_model, ['per_mailbox', 'hybrid'], true)) {
-            dline('  prix/boîte, Go inclus, boîtes incl.', sprintf('%.2f / %d / %d',
-                (float) $ps->per_mailbox_price, (int) $ps->included_gb, (int) $ps->included_mailboxes));
-        }
+    $q = (int) $plan->quota_gb;
+    dline('Modèle de facturation', (string) $plan->billing_model . ' (' . ($plan->billing_model === 'flat' ? 'Fixe' : 'À l\'usage') . ')');
+    dline('Go par tranche', (string) (int) $plan->gb_per_tier);
+    dline('Quota disque', $q > 0 ? ($q . ' Go (overage=' . $plan->overage_mode . ')') : 'illimité (0)');
+    if ($q > 0) {
+        dline('  prix excédent / seuil alerte', sprintf('%.2f / %d%%',
+            (float) $plan->overage_price, (int) $plan->notify_threshold_pct));
     }
 }
 
@@ -299,7 +298,7 @@ if (!$isSmarterMail) {
                 }
                 if ($lockDays < 1) {
                     echo "    NOTE : seuil=0 (mode live) → le seeding est DÉSACTIVÉ ; ces protocoles\n";
-                    echo "           resteront facturés en live à chaque cycle. Mettez configoption16 ≥ 1\n";
+                    echo "           resteront facturés en live à chaque cycle. Mettez le seuil du forfait ≥ 1\n";
                     echo "           pour activer le suivi BD + rollover.\n";
                 }
             }

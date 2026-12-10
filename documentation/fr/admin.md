@@ -11,13 +11,15 @@ Cette page couvre les actions de **niveau domaine** que WHMCS pilote via le modu
 
 | Action WHMCS | Ce que le module fait sur SmarterMail |
 |---|---|
-| **Create** (créer) | Crée le domaine sur le serveur avec le chemin de stockage (option 5) et l'IP sortante (option 6), applique le plafond de boîtes (option 7) et provisionne la boîte principale. S'exécute automatiquement à l'acceptation d'une commande, ou manuellement via *Create* sur la page de service. |
+| **Create** (créer) | Crée le domaine sur le serveur avec le *Domains path* et l'*Outbound IP* du forfait, applique son plafond de boîtes et son espace disque maximum, et provisionne la boîte principale. **Refusé si le produit n'a pas de forfait.** S'exécute automatiquement à l'acceptation d'une commande, ou manuellement via *Create* sur la page de service. |
 | **Suspend** (suspendre) | Désactive le domaine — le courrier est rejeté/retenu et les utilisateurs ne peuvent plus se connecter — sans rien supprimer. Déclenché automatiquement à la suspension pour impayé, ou manuellement. |
 | **Unsuspend** (réactiver) | Réactive un domaine suspendu. Déclenché au paiement de la facture en souffrance, ou manuellement. |
-| **Terminate** (résilier) | Retire le domaine de SmarterMail. **La suppression ou non des données sur le disque dépend de l'option 8** (*Delete data on termination*) — voir [Configuration du produit → Résiliation](configuration.md#resiliation). |
+| **Terminate** (résilier) | Retire le domaine de SmarterMail. **La suppression ou non des données sur le disque dépend du forfait** (*Delete the mail data on termination*) — voir [Configuration du produit → Résiliation](configuration.md#resiliation). |
 | **Change password** | Réinitialise le mot de passe de la boîte principale. |
 
-> **La résiliation est destructrice.** Avec l'option 8 = *yes*, résilier retire le domaine **et tout le courrier/les données**. Si vous gardez un délai de grâce ou faites votre propre archivage, mettez l'option 8 = *no* et nettoyez les fichiers vous-même plus tard.
+> **La résiliation est destructrice.** Case cochée, résilier retire le domaine **et tout le courrier/les données**. Si vous gardez un délai de grâce ou faites votre propre archivage, décochez-la et nettoyez les fichiers vous-même plus tard.
+>
+> *Jusqu'en 1.x, la résiliation lisait l'ancien réglage du produit (option 8) même quand le produit avait un forfait : la case du forfait était sans effet. Depuis 2.0, c'est le forfait qui décide : vérifiez cette case sur vos forfaits avant la mise à jour.*
 
 ## Connexion admin (authentification unique)
 
@@ -32,11 +34,12 @@ Le `UsageUpdate` du module s'exécute via le **cron système de WHMCS**. À chaq
 
 ## Où chaque réglage s'applique
 
-| Phase | Options consultées |
+| Phase | Champs du forfait consultés |
 |---|---|
-| Création | 5 (chemin), 6 (IP sortante), 7 (max users) |
-| Résiliation | 8 (suppression des données) |
+| Création | *Domains path*, *Outbound IP*, *Number of email accounts*, *Maximum disk space* |
+| Changement de produit (upgrade/downgrade) | le forfait du nouveau produit : plafond de boîtes, espace disque maximum, IP sortante |
+| Résiliation | *Delete the mail data on termination* |
 | Cron d'usage | — (lit l'API en direct, écrit `diskusage`) |
-| Facture (hook) | 1 à 4 (tarifs), 16 (seuil) |
+| Facture (hook) | *Billing type*, *Billing tranche*, *Maximum disk space*, prix EAS/MAPI, *Billing threshold* |
 
-Tout le reste (9 à 15, 17 à 23) façonne l'**espace client** — indications de mot de passe, offre de protocoles, alias de domaine et guide DNS — et est couvert dans [Espace client](client-area.md) et [Configuration du produit](configuration.md).
+Le reste (offre de protocoles, alias de domaine, taille par boîte, DNS) façonne l'**espace client** et est couvert dans [Espace client](client-area.md) et [Configuration du produit](configuration.md). La politique de mot de passe est globale (*Global settings*).

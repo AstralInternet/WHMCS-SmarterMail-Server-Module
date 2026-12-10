@@ -70,7 +70,7 @@ Dans WHMCS, allez dans **Configuration → System Settings → Servers** et **Ad
 | **Username** | Le compte **sysadmin** SmarterMail |
 | **Password** | Le mot de passe de ce compte sysadmin |
 
-Le **Hostname** réglé ici sert aussi de valeur par défaut au guide DNS de l'espace client pour l'Autodiscover, quand vous laissez ces options produit vides — voir [Configuration du produit → Autodiscover](configuration.md#autodiscover).
+Le **Hostname** réglé ici sert aussi de valeur par défaut au guide DNS de l'espace client pour l'Autodiscover, quand vous laissez ces champs du forfait vides — voir [Configuration du produit → Autodiscover](configuration.md#autodiscover).
 
 > Le compte sysadmin ne doit pas être soumis à une **double authentification** ni à un **changement de mot de passe imposé** : SmarterMail délivre alors un jeton d'étape, refusé sur toutes les opérations, et le module ne peut plus rien faire. Vérifiez aussi que son mot de passe respecte la politique de mots de passe du serveur.
 
@@ -79,7 +79,7 @@ Le **Hostname** réglé ici sert aussi de valeur par défaut au guide DNS de l'e
 Dans **Configuration → System Settings → Products/Services**, créez ou modifiez un produit :
 
 1. **Onglet Module Settings** — choisissez `SmarterMail (Email Hosting)` et le serveur (ou groupe de serveurs) de l'étape 5.
-2. **Module Settings** — les options qui définissent votre offre (tarifs, politique de mot de passe, protocoles que les clients peuvent activer, valeurs DNS…). **Chaque option et son implication sont documentées dans [Configuration du produit](configuration.md).**
+2. **Plan** — le seul réglage de module du produit. Créez d'abord le forfait dans **Addons → SmarterMail — Plans** (tarifs, limites, protocoles que les clients peuvent activer, valeurs DNS…), puis choisissez-le ici. Un produit sans forfait ne peut pas être provisionné. **Chaque champ du forfait et son implication sont documentés dans [Configuration du produit](configuration.md).**
 3. **Onglet Pricing** — réglez le prix récurrent au **prix par tranche de Go** (voir ci-dessous).
 
 > Le prix mensuel que vous réglez n'est **pas** un prix fixe — il est multiplié par le nombre de tranches d'usage disque consommées par le client. Exemple : un prix de `6,00 $` avec *GB per billing tranche* `= 10` facture un client utilisant 21 Go à `3 × 6,00 $ = 18,00 $`. Voir [Modèle de facturation](billing.md).

@@ -1081,7 +1081,7 @@ class SmarterMailApi
      *   - Les fichiers sur le disque sont CONSERVÉS (pour archivage manuel éventuel)
      *   - Les données peuvent être réimportées manuellement si besoin
      *
-     * Le choix est configurable via configoption8 dans les paramètres du module WHMCS.
+     * Le choix suit le réglage delete_on_terminate du forfait du produit.
      *
      * Endpoint API : POST api/v1/settings/sysadmin/domain-delete/{domain}/{deleteData}
      * Corps : (vide)
@@ -2480,7 +2480,7 @@ class SmarterMailApi
     //    - Utilisé par : iOS (Mail natif), Android, Windows Phone, Outlook Mobile
     //    - Synchronise : courriels, calendriers, contacts, tâches en temps réel
     //    - Nécessite une licence SmarterMail Enterprise ou une licence EAS séparée
-    //    - Dans notre module : coût supplémentaire par boîte (configoption2)
+    //    - Dans notre module : coût supplémentaire par boîte (price_eas du forfait)
     //
     //  MAPI/EWS (Messaging API / Exchange Web Services) :
     //    - Protocole Microsoft pour Outlook desktop (mode Exchange)
@@ -2488,10 +2488,10 @@ class SmarterMailApi
     //    - Synchronise : courriels, calendriers, contacts, tâches, notes
     //    - Offre plus de fonctionnalités qu'IMAP (dossiers publics, délégation, etc.)
     //    - Nécessite une licence SmarterMail Enterprise
-    //    - Dans notre module : coût supplémentaire par boîte (configoption3)
+    //    - Dans notre module : coût supplémentaire par boîte (price_mapi du forfait)
     //
     //  TARIF COMBINÉ :
-    //    Si une boîte a LES DEUX (EAS + MAPI), un tarif réduit s'applique (configoption4)
+    //    Si une boîte a LES DEUX (EAS + MAPI), un tarif réduit s'applique (price_bundle du forfait)
     //    au lieu de facturer les deux séparément.
     //
     //  PRÉREQUIS POUR CES MÉTHODES :

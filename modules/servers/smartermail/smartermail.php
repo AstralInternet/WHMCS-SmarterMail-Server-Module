@@ -60,30 +60,10 @@
  *     $params['username']        → Username associé au service (notre admin secret)
  *     $params['password']        → Mot de passe associé (admin secret, décrypté)
  *
- *   Configuration du produit (Module Settings) :
- *     $params['configoption1']   → GB par tranche de facturation
- *     $params['configoption2']   → Prix EAS par boîte/mois
- *     $params['configoption3']   → Prix MAPI par boîte/mois
- *     $params['configoption4']   → Prix combiné EAS+MAPI
- *     $params['configoption5']   → Chemin des domaines sur le serveur
- *     $params['configoption6']   → Adresse IP de sortie
- *     $params['configoption7']   → Nombre max d'utilisateurs
- *     $params['configoption8']   → Supprimer les données à la résiliation ?
- *     $params['configoption9']   → Longueur minimale du mot de passe
- *     $params['configoption10']  → Exiger une lettre majuscule
- *     $params['configoption11']  → Exiger un chiffre
- *     $params['configoption12']  → Exiger un caractère spécial
- *     $params['configoption13']  → Mécanisme SPF requis
- *     $params['configoption14']  → Proposer ActiveSync (EAS) aux clients (yesno)
- *     $params['configoption15']  → Proposer MAPI/Exchange aux clients (yesno)
- *     $params['configoption16']  → Seuil de facturation EAS/MAPI (jours)
- *     $params['configoption17']  → Nombre maximal d'alias de domaine (0 = désactivé)
- *     $params['configoption18']  → Mécanismes SPF secondaires (virgules, validation seulement)
- *     $params['configoption19']  → Hôte Autodiscover attendu (vide = serverhostname)
- *     $params['configoption20']  → Cible SRV Autodiscover (vide = serverhostname)
- *     $params['configoption21']  → Vérifier DMARC (yesno)
- *     $params['configoption22']  → RUA DMARC suggéré par défaut (générateur)
- *     $params['configoption23']  → Politique DMARC suggérée (none/quarantine/reject)
+ *   Configuration du produit (Module Settings) — un seul réglage depuis 2.0.0 :
+ *     $params['configoption1']   → Forfait choisi (« #<id> », menu « Plan »)
+ *   Tout le reste (prix, limites, DNS, résiliation…) vient du FORFAIT : ne jamais
+ *   lire $params['configoptionN'] directement, passer par _sm_packageFromParams().
  *
  * VALEURS DE RETOUR DES FONCTIONS DE CYCLE DE VIE :
  * ─────────────────────────────────────────────────
@@ -102,11 +82,11 @@ if (!defined('WHMCS')) {
 require_once __DIR__ . '/lib/SmarterMailApi.php';
 // Bibliothèque partagée de suivi d'utilisation EAS/MAPI (partagée avec hooks.php)
 require_once __DIR__ . '/lib/SmarterMailProtoUsage.php';
-// Réglages de facturation par produit (modèles + quota disque — table séparée)
+// Calcul de facturation (charge disque, plafond serveur) — fonctions pures
 require_once __DIR__ . '/lib/SmarterMailProductSettings.php';
 // Vérification DNS unifiée (SPF/DKIM/Autodiscover/DMARC) avec cache 5 min
 require_once __DIR__ . '/lib/SmarterMailDnsCheck.php';
-// Forfaits (packages) : forme normalisée + resolver + convertisseur legacy.
+// Forfaits (packages) : forme normalisée + resolver.
 require_once __DIR__ . '/lib/SmarterMailPackages.php';
 // Licence du module (clé d'activation + fenêtre de mises à jour). Purement
 // informatif : le verrou réel est le download-grant du serveur d'activation.
@@ -142,7 +122,7 @@ function smartermail_MetaData(): array
         // Version du module — incrémenter à chaque déploiement en production
         // Format : MAJEUR.MINEUR.CORRECTIF  (ex: 1.0.1 pour un correctif, 1.1.0 pour une nouveauté)
         // Voir CHANGELOG.md à la racine du dépôt pour l'historique détaillé.
-        'MODVersion' => '1.31.0',
+        'MODVersion' => '2.0.0',
 
         // Version de l'API WHMCS utilisée (1.1 = compatibilité large)
         'APIVersion' => '1.1',
@@ -184,383 +164,31 @@ function smartermail_MetricProvider(array $params): object
 }
 
 /**
- * Options de configuration du module (onglet "Module Settings" du produit WHMCS).
+ * Réglage du module (onglet "Module Settings" du produit WHMCS) : le FORFAIT.
  *
- * Ces options s'affichent dans Configuration → Produits/Services → [Produit] → Onglet Module.
- * Elles permettent de personnaliser le comportement du module par produit.
+ * Depuis 2.0.0, c'est le SEUL réglage : tout le comportement d'un produit
+ * (facturation, limites, DNS, résiliation…) vient du forfait choisi, créé dans
+ * l'addon « SmarterMail — Plans ». Les 23 réglages individuels de la 1.x ont
+ * disparu.
  *
- * Les valeurs sont accessibles dans $params via $params['configoptionN'] (N = 1 à 8).
- *
- * IMPORTANT : Le prix par tranche (configoption1) fonctionne EN COMBINAISON avec
- * le prix mensuel du produit configuré dans l'onglet Tarification de WHMCS.
- * Le prix mensuel du produit = prix pour 1 tranche.
- * Ex: Produit à 6$/mois + configoption1 = 10 GB → client utilisant 21 GB = 18$
+ * WHMCS numérote les réglages par POSITION : ce menu, premier et unique, est donc
+ * configoption1 (il était configoption24 en 1.x). Valeurs « #<id> » ; la page
+ * produit recopie l'ancien choix au premier affichage (_sm_migratePlanSlot).
  *
  * @return array Tableau de configuration des options du module
  */
 function smartermail_ConfigOptions(): array
 {
     return [
-        // ── FACTURATION ──────────────────────────────────────────────────────
-
         'configoption1' => [
-            'FriendlyName' => 'GB per billing tranche',
-            'Type'         => 'text',
-            'Size'         => '5',
-            'Default'      => '10',
-            'Description'  => implode(' ', [
-                'Size of one disk-usage increment, in GB. The product\'s recurring price is charged once per started tranche.',
-                'E.g. value=10, product at $6/month → a customer using 21 GB is billed',
-                '3 tranches × $6 = $18, shown as "21.00 GB used of 30 GB billed" on the invoice.',
-            ]),
-        ],
-
-        'configoption2' => [
-            'FriendlyName' => 'ActiveSync (EAS) price / mailbox / month',
-            'Type'         => 'text',
-            'Size'         => '8',
-            'Default'      => '2.00',
-            'Description'  => implode(' ', [
-                'Monthly fee added per mailbox that has ActiveSync enabled.',
-                'One separate invoice line is added per mailbox.',
-                'Set to 0 to disable EAS billing.',
-            ]),
-        ],
-
-        'configoption3' => [
-            'FriendlyName' => 'MAPI/Exchange price / mailbox / month',
-            'Type'         => 'text',
-            'Size'         => '8',
-            'Default'      => '3.00',
-            'Description'  => implode(' ', [
-                'Monthly fee added per mailbox that has MAPI (Outlook Exchange mode) enabled.',
-                'Set to 0 to disable MAPI billing.',
-            ]),
-        ],
-
-        'configoption4' => [
-            'FriendlyName' => 'Combined EAS + MAPI price / mailbox / month',
-            'Type'         => 'text',
-            'Size'         => '8',
-            'Default'      => '4.50',
-            'Description'  => implode(' ', [
-                'Discounted rate applied when a mailbox has BOTH EAS AND MAPI enabled.',
-                'Replaces the two separate prices (no stacking).',
-                'Set to 0 to bill the two separate prices even when combined.',
-            ]),
-        ],
-
-        // ── PARAMÈTRES SMARTERMAIL ────────────────────────────────────────────
-
-        'configoption5' => [
-            'FriendlyName' => 'Domain storage path on the server',
-            'Type'         => 'text',
-            'Size'         => '40',
-            'Default'      => 'C:\\SmarterMail\\Domains\\',
-            'Description'  => implode(' ', [
-                'Storage path on the Windows SmarterMail server.',
-                'The domain name is appended automatically.',
-                'E.g. "C:\\SmarterMail\\Domains\\" → stored in "C:\\SmarterMail\\Domains\\client.com\\".',
-                'Must be a valid path on that server, otherwise Create fails.',
-            ]),
-        ],
-
-        'configoption6' => [
-            'FriendlyName' => 'Outbound IP address',
-            'Type'         => 'text',
-            'Size'         => '20',
-            'Default'      => 'default',
-            'Description'  => implode(' ', [
-                'IP used to send this domain\'s outbound mail.',
-                'Leave "default" to use the server\'s default IP.',
-                'Useful when the server has several IPs (e.g. dedicated sending IPs per customer).',
-            ]),
-        ],
-
-        'configoption7' => [
-            'FriendlyName' => 'Max users per domain',
-            'Type'         => 'text',
-            'Size'         => '5',
-            'Default'      => '0',
-            'Description'  => '0 = unlimited. A positive number caps the mailboxes, e.g. to build tiered plans.',
-        ],
-
-        // ── RÉSILIATION ────────────────────────────────────────────────────────
-
-        'configoption8' => [
-            'FriendlyName' => 'Delete data on termination',
-            'Type'         => 'yesno',
-            'Default'      => 'on',
-            'Description'  => implode(' ', [
-                'If enabled: deletes all of the domain\'s mail and data on termination.',
-                'If disabled: removes the domain from SmarterMail but keeps the files on disk',
-                '(useful for manual archival or if you manage data retention yourself).',
-            ]),
-        ],
-
-        // ── POLITIQUE DE MOT DE PASSE ─────────────────────────────────────────
-        // Ces critères sont affichés lors du changement de mot de passe dans
-        // l'espace client et doivent correspondre aux règles configurées dans
-        // SmarterMail (Admin → Configuration → Password Requirements).
-
-        'configoption9' => [
-            'FriendlyName' => 'Minimum password length',
-            'Type'         => 'text',
-            'Size'         => '3',
-            'Default'      => '8',
-            'Description'  => 'Minimum number of characters. Must match the SmarterMail configuration.',
-        ],
-
-        'configoption10' => [
-            'FriendlyName' => 'Require an uppercase letter',
-            'Type'         => 'yesno',
-            'Default'      => 'on',
-            'Description'  => 'The password must contain at least one uppercase letter (A-Z).',
-        ],
-
-        'configoption11' => [
-            'FriendlyName' => 'Require a digit',
-            'Type'         => 'yesno',
-            'Default'      => 'on',
-            'Description'  => 'The password must contain at least one digit (0-9).',
-        ],
-
-        'configoption12' => [
-            'FriendlyName' => 'Require a special character',
-            'Type'         => 'yesno',
-            'Default'      => 'on',
-            'Description'  => 'The password must contain at least one special character (!@#$%^&*-_=+).',
-        ],
-
-        // ── ENREGISTREMENTS DNS ───────────────────────────────────────────────
-
-        'configoption13' => [
-            'FriendlyName' => 'Primary SPF mechanism',
-            'Type'         => 'text',
-            'Size'         => '60',
-            'Default'      => 'include:mail.example.com',
-            'Description'  => implode(' ', [
-                'Primary SPF mechanism the customer should add to their DNS',
-                '(e.g. include:mail.example.com or ip4:1.2.3.4).',
-                'This is the mechanism shown and recommended in the client area',
-                'DNS guide. See "Secondary SPF mechanisms" for additional',
-                'mechanisms accepted during validation.',
-            ]),
-        ],
-
-        // ── OFFRE DE PROTOCOLES SUPPLÉMENTAIRES ─────────────────────────────────
-        // Ces options contrôlent si les protocoles EAS et MAPI sont PROPOSÉS aux
-        // clients dans leur espace client. Elles sont INDÉPENDANTES du prix :
-        //   - Une option peut être activée avec un prix à 0 (offert gratuitement)
-        //   - Une option peut être désactivée même si un prix est configuré
-        //     (l'admin gère alors les activations manuellement via SmarterMail)
-        //
-        // IMPORTANT : Ces options pilotent l'AFFICHAGE des cases à cocher dans
-        // l'interface client (Ajouter / Modifier une adresse courriel).
-        // La facturation reste gérée par les prix configoption2/3/4.
-
-        'configoption14' => [
-            'FriendlyName' => 'Offer ActiveSync (EAS) to customers',
-            'Type'         => 'yesno',
-            'Default'      => 'on',
-            'Description'  => implode(' ', [
-                'If enabled: customers see and can enable the ActiveSync (EAS) option',
-                'in their client area when creating or editing a mailbox.',
-                'If disabled: the option is hidden — only an administrator can enable EAS',
-                'from SmarterMail or the WHMCS admin. Independent of the EAS price.',
-            ]),
-        ],
-
-        'configoption15' => [
-            'FriendlyName' => 'Offer MAPI/Exchange to customers',
-            'Type'         => 'yesno',
-            'Default'      => 'on',
-            'Description'  => implode(' ', [
-                'If enabled: customers see and can enable the MAPI/Exchange option',
-                'in their client area when creating or editing a mailbox.',
-                'If disabled: the option is hidden — only an administrator can enable MAPI',
-                'from SmarterMail or the WHMCS admin. Independent of the MAPI price.',
-            ]),
-        ],
-
-        // ── SEUIL DE FACTURATION EAS/MAPI ────────────────────────────────────────
-        // Nombre de jours cumulatifs d'activation minimum dans la période de
-        // facturation avant qu'EAS ou MAPI soit facturé pour ce mois.
-        //
-        // COMPORTEMENT :
-        //   - Le temps est CUMULATIF : actif 12h + désactivé + réactivé 12h = 1 jour → facturable
-        //   - IDEMPOTENCE : une seule facturation par adresse/protocole/période,
-        //     même si désactivé/réactivé plusieurs fois
-        //   - Adresses SUPPRIMÉES : si seuil atteint, facturées quand même sur la prochaine
-        //     facture avec la plage de dates (Actif du jj-mmm au jj-mmm)
-        //   - Valeur 0 → désactivé → facturation live (état au moment de la facture)
-        'configoption16' => [
-            'FriendlyName' => 'EAS/MAPI billing threshold (days)',
-            'Type'         => 'text',
-            'Size'         => '5',
-            'Default'      => '1',
-            'Description'  => implode(' ', [
-                'Minimum cumulative days a protocol must be enabled within the billing period for EAS or MAPI to be billed.',
-                'Default: 1 day. Example: 1 = enabled ≥ 24h cumulative in the period → billed.',
-                'Set to 0 to bill on the live state at invoice time.',
-            ]),
-        ],
-
-        // ── Alias de domaine ─────────────────────────────────────────────
-        //
-        // Nombre maximal d'alias de domaine que le client peut ajouter
-        // depuis son espace client. Un alias de domaine permet aux boîtes
-        // du domaine principal de recevoir du courrier adressé à un autre
-        // nom de domaine (ex: « client.ca » → « client.com »).
-        //
-        // COMPORTEMENT :
-        //   - 0 = fonctionnalité désactivée (le bloc n'apparaît PAS
-        //     dans l'espace client)
-        //   - N > 0 = le client peut ajouter jusqu'à N alias de domaine
-        //   - Le compteur est vérifié côté PHP avant l'appel API pour
-        //     éviter les contournements JavaScript
-        //
-        // SÉCURITÉ : La valeur est castée en (int) et forcée à min 0
-        // partout où elle est lue. Aucune valeur négative n'est acceptée.
-        'configoption17' => [
-            'FriendlyName' => 'Max domain aliases',
-            'Type'         => 'text',
-            'Size'         => '5',
-            'Default'      => '0',
-            'Description'  => implode(' ', [
-                'Maximum number of domain aliases the customer may add from the client area.',
-                '0 = feature disabled (the block does not appear in the client area).',
-                'A domain alias lets the primary domain\'s mailboxes also receive mail',
-                'addressed to another domain name.',
-            ]),
-        ],
-
-        // ── SPF secondaire ───────────────────────────────────────────────
-        //
-        // Mécanismes SPF additionnels acceptés comme valides, en plus du
-        // mécanisme principal (configoption13). Utilisé pour :
-        //   - Migration : l'ancien et le nouveau serveur sont tous deux acceptés
-        //   - Multi-serveur : plusieurs include: ou ip4: sont valides
-        //   - Transition : le client peut avoir l'ancien SPF le temps de migrer
-        //
-        // COMPORTEMENT :
-        //   - Le SPF est VALIDE si le mécanisme principal (configoption13)
-        //     OU n'importe quel mécanisme secondaire est trouvé dans le DNS
-        //   - SEUL le mécanisme principal est affiché et recommandé dans
-        //     le guide DNS de l'espace client — les secondaires sont
-        //     uniquement utilisés pour la validation (pill verte/rouge)
-        //   - Vide = pas de mécanisme secondaire (seul le principal compte)
-        //
-        // FORMAT : Séparés par des virgules, espaces optionnels autour
-        //   ex: include:old-mail.server.com, ip4:203.0.113.5
-        'configoption18' => [
-            'FriendlyName' => 'Secondary SPF mechanisms',
-            'Type'         => 'text',
-            'Size'         => '60',
-            'Default'      => '',
-            'Description'  => implode(' ', [
-                'Additional SPF mechanisms accepted as valid (comma-separated).',
-                'SPF is valid if the primary mechanism OR any',
-                'of these secondary mechanisms is found in the customer\'s DNS.',
-                'Only the primary mechanism is shown in the DNS guide.',
-                'Leave blank if no secondary mechanism is needed (e.g. single sending host).',
-            ]),
-        ],
-
-        // ── Autodiscover (configoption19, 20) ────────────────────────────
-        //
-        // Le tableau de bord client vérifie deux enregistrements DNS pour
-        // l'auto-configuration des clients courriel (Outlook, Apple Mail) :
-        //   - CNAME/A : autodiscover.{domaine}        → doit pointer sur l'hôte
-        //   - SRV     : _autodiscover._tcp.{domaine}  → doit cibler l'hôte sur :443
-        //
-        // Si l'admin laisse les deux options vide, le module utilise par
-        // défaut $params['serverhostname'] (hostname configuré dans le
-        // serveur WHMCS). Override possible si le hostname différait pour
-        // l'autodiscover (ex: cname dédié comme mail.example.com).
-        'configoption19' => [
-            'FriendlyName' => 'Expected Autodiscover host',
-            'Type'         => 'text',
-            'Size'         => '40',
-            'Default'      => '',
-            'Description'  => implode(' ', [
-                'Expected target of the CNAME or A record',
-                '"autodiscover.{domain}". Blank = uses the hostname',
-                'of the WHMCS server ("Hostname" field of tblservers).',
-                'E.g. mail.example.com',
-            ]),
-        ],
-        'configoption20' => [
-            'FriendlyName' => 'Autodiscover SRV target',
-            'Type'         => 'text',
-            'Size'         => '40',
-            'Default'      => '',
-            'Description'  => implode(' ', [
-                'Expected target of the SRV record',
-                '"_autodiscover._tcp.{domain}" (port 443 is forced).',
-                'Blank = uses the WHMCS server hostname.',
-                'E.g. mail.example.com',
-            ]),
-        ],
-
-        // ── DMARC (configoption21, 22, 23) ───────────────────────────────
-        //
-        // configoption21 : interrupteur global. Si "off", la mini-carte
-        //                  DMARC n'est PAS vérifiée ni affichée comme
-        //                  problématique — utile pour les produits où
-        //                  le client n'a pas à se soucier du DMARC.
-        // configoption22 : RUA (adresse de rapports agrégés) suggérée
-        //                  par défaut dans la modale "Générateur DMARC".
-        // configoption23 : politique DMARC suggérée par défaut.
-        'configoption21' => [
-            'FriendlyName' => 'Check DMARC',
-            'Type'         => 'yesno',
-            'Description'  => implode(' ', [
-                'Shows the DMARC mini-card and checks the',
-                '_dmarc.{domain} TXT record. Turn off for products where',
-                'DMARC compliance is out of scope.',
-            ]),
-        ],
-        'configoption22' => [
-            'FriendlyName' => 'Suggested DMARC RUA',
-            'Type'         => 'text',
-            'Size'         => '60',
-            'Default'      => '',
-            'Description'  => implode(' ', [
-                'Address pre-filled in the "Send Aggregate Reports To" field',
-                'of the DMARC generator. The customer can edit it before copying.',
-                'E.g. dmarc-reports@example.com',
-            ]),
-        ],
-        'configoption23' => [
-            'FriendlyName' => 'Suggested DMARC policy',
-            'Type'         => 'dropdown',
-            'Options'      => 'none,quarantine,reject',
-            'Default'      => 'none',
-            'Description'  => implode(' ', [
-                'Policy pre-selected in the DMARC generator.',
-                '"none" is the safest to start with (observation only),',
-                '"quarantine" sends suspicious mail to spam,',
-                '"reject" blocks it outright.',
-            ]),
-        ],
-
-        // ── FORFAIT (pont vers le gestionnaire de forfaits — addon) ───────────
-        // Dernier slot configoption (24/24). S'il est renseigné, le forfait PREND
-        // LE PAS sur toutes les options individuelles ci-dessus (résolu via
-        // _sm_resolvePackage). « (Hérité) » = continuer à utiliser ces options
-        // (comportement historique strict). Dropdown peuplé depuis mod_sm_packages ;
-        // en cas d'absence de table / d'erreur, seule l'option héritée s'affiche
-        // (la page de configuration produit ne casse jamais).
-        'configoption24' => [
-            'FriendlyName' => 'Plan (overrides the options above)',
+            'FriendlyName' => 'Plan',
             'Type'         => 'dropdown',
             'Options'      => _sm_configOptionPackageChoices(),
             'Default'      => '',
             'Description'  => implode(' ', [
                 'Select a plan created in the "SmarterMail — Plans" addon.',
-                'A plan replaces ALL the individual options above.',
-                'Leave "(Legacy — options above)" to keep using these options.',
+                'The plan sets everything for this product: billing, limits, DNS checks and termination.',
+                'A product without a plan cannot be provisioned or billed.',
             ]),
         ],
     ];
@@ -911,11 +539,11 @@ function _sm_randomPassword(int $length = 24): string
  *   - smartermail_ChangePassword()  → validation avant envoi à SmarterMail
  *   - smartermail_CreateAccount()   → validation du mot de passe saisi manuellement
  *
- * RÈGLES APPLIQUÉES (selon configoptions du module) :
- *   - Longueur minimale                  (configoption9,  défaut : 8)
- *   - Au moins une lettre majuscule      (configoption10, défaut : on)
- *   - Au moins un chiffre                (configoption11, défaut : on)
- *   - Au moins un caractère spécial      (configoption12, défaut : on)
+ * RÈGLES APPLIQUÉES (politique de mot de passe globale, addon → Global settings) :
+ *   - Longueur minimale                  (pwd_min_len,  défaut : 8)
+ *   - Au moins une lettre majuscule      (pwd_require_upper, défaut : on)
+ *   - Au moins un chiffre                (pwd_require_digit, défaut : on)
+ *   - Au moins un caractère spécial      (pwd_require_special, défaut : on)
  *   - Ne doit pas contenir le username   (toujours vérifié)
  *   - Ne doit pas contenir le domaine    (toujours vérifié)
  *
@@ -945,14 +573,14 @@ function _sm_validateAdminPassword(string $password, string $username, string $d
  * (P1.5) Validation des mots de passe de BOÎTE (createuser / savepassword / saveuser).
  *
  * Applique EXACTEMENT la même politique que l'admin (longueur + majuscule + chiffre
- * + spécial + username + domaine, selon configoption9-12), mais la longueur minimale
- * suit configoption9 telle qu'affichée au client (plancher 1, défaut 8).
+ * + spécial + username + domaine, selon la politique de mot de passe globale), mais la longueur minimale
+ * suit pwd_min_len telle qu'affichée au client (plancher 1, défaut 8).
  *
  * Avant ce correctif, les trois chemins de boîte étaient divergents : défaut 6,
  * complexité (majuscule/chiffre/spécial) NON vérifiée côté serveur, et saveuser ne
  * vérifiait QUE la longueur — la politique affichée au client (validée seulement en
  * JavaScript) était donc contournable par un POST direct. Le `max(1, …)` corrige
- * aussi le cas configoption9='' → (int)'' = 0 (qui supprimait toute longueur minimale).
+ * aussi le cas pwd_min_len='' → (int)'' = 0 (qui supprimait toute longueur minimale).
  *
  * @param string $password Mot de passe à valider
  * @param string $username Nom d'utilisateur (mdp ne doit pas le contenir)
@@ -981,7 +609,7 @@ function _sm_validateMailboxPassword(string $password, string $username, string 
 function _sm_validatePasswordCore(string $password, string $username, string $domain, array $params, int $minLen, array $pkg): ?string
 {
     $requireUpper   = $pkg['pwd_require_upper'];
-    $requireLower   = $pkg['pwd_require_lower'];   // NOUVEAU (défaut legacy : false → no-op)
+    $requireLower   = $pkg['pwd_require_lower'];   // défaut : false → no-op
     $requireNumber  = $pkg['pwd_require_digit'];
     $requireSpecial = $pkg['pwd_require_special'];
 
@@ -998,7 +626,7 @@ function _sm_validatePasswordCore(string $password, string $username, string $do
         return $l['err_pwd_no_upper'] ?? 'Le mot de passe doit contenir au moins une lettre majuscule (A-Z).';
     }
 
-    // ── Lettre minuscule obligatoire (NOUVEAU — off en legacy) ─────────────
+    // ── Lettre minuscule obligatoire (off par défaut) ─────────────
     if ($requireLower && !preg_match('/[a-z]/', $password)) {
         return $l['err_pwd_no_lower'] ?? 'Le mot de passe doit contenir au moins une lettre minuscule (a-z).';
     }
@@ -1044,6 +672,25 @@ function _sm_validatePasswordCore(string $password, string $username, string $do
 function _sm_apiError(array $resp, string $fallback = 'An error occurred.'): string
 {
     return $resp['error'] ?? $fallback;
+}
+
+/**
+ * Message (et journal) quand le produit n'a aucun forfait utilisable : aucun
+ * choisi dans « Plan », ou forfait introuvable. Les actions qui appliquent les
+ * réglages du forfait (création, changement de produit) refusent avec ce texte.
+ *
+ * @param  array  $params Tableau $params fourni par WHMCS
+ * @param  string $action Nom de l'action, pour le journal (ex. 'CreateAccount')
+ * @return string         Message d'erreur affiché par WHMCS
+ */
+function _sm_noPlanError(array $params, string $action): string
+{
+    logActivity(sprintf(
+        'SmarterMail [%s] Product #%d has no usable plan (service #%d, domain %s) — refused.',
+        $action, (int) ($params['pid'] ?? 0), (int) ($params['serviceid'] ?? 0), $params['domain'] ?? ''
+    ));
+    return _sm_lang($params)['err_no_plan']
+        ?? 'This product has no SmarterMail plan. Select one in the product\'s Module Settings ("Plan").';
 }
 
 /**
@@ -1600,6 +1247,14 @@ function smartermail_CreateAccount(array $params): string
 {
     $domain = $params['domain'];
 
+    // ── Étape 0 : le produit doit avoir un forfait ────────────────────────
+    // Tout ce qu'on crée (chemin, limites, quota, IP) vient du forfait : sans lui,
+    // on refuserait de toute façon de facturer le service. Refus AVANT tout appel API.
+    $pkg = _sm_packageFromParams($params);
+    if (!_sm_hasPlan($pkg)) {
+        return _sm_noPlanError($params, 'CreateAccount');
+    }
+
     // ── Étape 1 : Initialiser l'API et se connecter ───────────────────────
     $init = _sm_initApi($params);
     if (isset($init['error'])) {
@@ -1693,9 +1348,7 @@ function smartermail_CreateAccount(array $params): string
 
 
     // ── Étape 4 : Créer le domaine dans SmarterMail ───────────────────────
-    // Config résolue : forfait sélectionné (configoption24) sinon options héritées.
-    // Byte-identique au comportement historique quand aucun forfait n'est lié.
-    $pkg      = _sm_packageFromParams($params);
+    // Config du forfait ($pkg, résolu et vérifié à l'étape 0).
     $maxUsers = (int) $pkg['max_users'];
     $outIP    = $pkg['outbound_ip'];
 
@@ -1805,7 +1458,7 @@ function smartermail_CreateAccount(array $params): string
     //                           enableMapiEwsAccountManagement :
     //
     //   On active la gestion EAS/MAPI au niveau du domaine SmarterMail si
-    //   configoption14/15 = 'on' (l'offre est activée dans la config du produit).
+    //   offer_eas/offer_mapi du forfait sont vrais (l'offre est activée dans le forfait).
     //   La disponibilité est désormais pilotée par la configuration WHMCS,
     //   indépendamment du prix configuré. Cela permet :
     //     - D'offrir EAS/MAPI gratuitement (option on, prix = 0)
@@ -1935,11 +1588,15 @@ function smartermail_UnsuspendAccount(array $params): string
  *   - Résiliation manuelle par un admin
  *   - Expiration du service (si configuré)
  *
- * ⚠️  ATTENTION : Cette action est IRRÉVERSIBLE si configoption8 = 'on'.
+ * ⚠️  ATTENTION : Cette action est IRRÉVERSIBLE si le forfait supprime les données.
  *
- * Le comportement de suppression des données est contrôlé par configoption8 :
- *   - "on"  → Supprime le domaine ET tous les fichiers courriel du disque
- *   - autre → Supprime le domaine de SmarterMail mais conserve les fichiers
+ * La suppression des données suit le réglage du FORFAIT (delete_on_terminate) :
+ *   - activé   → Supprime le domaine ET tous les fichiers courriel du disque
+ *   - désactivé → Supprime le domaine de SmarterMail mais conserve les fichiers
+ *   - produit sans forfait → conserve les fichiers (choix le plus sûr)
+ *
+ * (Jusqu'en 1.x, ce code lisait l'ancien réglage du produit configoption8 même
+ * quand le produit avait un forfait : le réglage du forfait était ignoré.)
  *
  * @param array $params Paramètres WHMCS
  * @return string       "success" ou message d'erreur
@@ -1952,7 +1609,7 @@ function smartermail_TerminateAccount(array $params): string
     }
 
     // Lire la configuration : supprimer les données sur disque ?
-    $deleteData = ($params['configoption8'] === 'on');
+    $deleteData = (bool) _sm_packageFromParams($params)['delete_on_terminate'];
 
     $resp = $init['api']->deleteDomain($params['domain'], $deleteData, $init['token']);
 
@@ -2220,9 +1877,13 @@ function smartermail_ChangePackage(array $params): string
             ?? 'Le service courriel est temporairement indisponible.';
     }
 
-    // Config résolue : forfait (configoption24) sinon options héritées. Contient la
-    // sous-forme disque (quota_gb, overage_mode…) ET max_users/outbound_ip → byte-identique.
+    // Config du forfait du NOUVEAU produit : sous-forme disque (quota_gb,
+    // overage_mode…) ET max_users/outbound_ip. Sans forfait, on n'applique rien :
+    // les défauts lèveraient les limites (utilisateurs, quota) du domaine.
     $psettings    = _sm_packageFromParams($params);
+    if (!_sm_hasPlan($psettings)) {
+        return _sm_noPlanError($params, 'ChangePackage');
+    }
     $maxSizeBytes = _sm_quotaMaxSizeBytes($psettings);
     $maxUsers     = (int) $psettings['max_users'];
     $outIP        = $psettings['outbound_ip'];
@@ -2512,8 +2173,8 @@ function _sm_providerNameservers(): array
  */
 function smartermail_ClientArea(array $params): array
 {
-    // Config résolue (forfait si sélectionné, sinon options héritées). Utilisée
-    // pour les défauts DMARC affichés ; ne lève jamais.
+    // Config du forfait (sans forfait : défauts sans EAS/MAPI ni alias). Utilisée
+    // pour les défauts DMARC, les offres et les alias de domaine ; ne lève jamais.
     $pkg = _sm_packageFromParams($params);
 
     // ── ROUTEUR CENTRAL ──────────────────────────────────────────────────────
@@ -2536,7 +2197,7 @@ function smartermail_ClientArea(array $params): array
         'toggledkim',       // Activation / désactivation DKIM depuis l'espace client
         // ── Alias de domaine ─────────────────────────────────────────────
         // Gestion des alias de domaine (ex: « client.ca » → « client.com »)
-        // depuis l'espace client. Limité par configoption17.
+        // depuis l'espace client. Limité par le forfait (max_domain_aliases).
         'adddomainalias',   // Action POST : ajouter un alias de domaine
         'deletedomainalias',// Action POST : supprimer un alias de domaine
         // ── Redirections autonomes (alias sans boîte courriel) ────────────
@@ -2892,7 +2553,7 @@ function smartermail_ClientArea(array $params): array
     // (Étape 2) Estimé calculé par la MÊME fonction pure que le hook de
     // facturation → l'estimé affiché au client correspond au montant réellement
     // facturé (modèle + quota). Sans réglage produit : identique à l'historique.
-    $psettings      = $pkg;  // forfait résolu (= _sm_getProductSettings en legacy) → estimé = facture
+    $psettings      = $pkg;  // forfait résolu → estimé = facture
     $charge         = _sm_computeBaseCharge($psettings, [
         'usageGB'       => $usageGB,
         'gbPerTier'     => $gbPerTier,
@@ -2950,11 +2611,11 @@ function smartermail_ClientArea(array $params): array
     // ── EAS + MAPI — fetchés avant la boucle pour enrichir chaque user ─────
     //
     // SÉPARATION DES RESPONSABILITÉS :
-    //   easSalesEnabled / mapiSalesEnabled (configoption14/15)
+    //   easSalesEnabled / mapiSalesEnabled (offer_eas/offer_mapi du forfait)
     //     → Contrôle si l'option est PROPOSÉE aux clients dans l'interface.
     //       C'est cette valeur qui pilote l'affichage des cases à cocher EAS/MAPI.
     //
-    //   easPriceEnabled / mapiPriceEnabled (configoption2/3 > 0)
+    //   easPriceEnabled / mapiPriceEnabled (price_eas/price_mapi > 0)
     //     → Contrôle si la FACTURATION EAS/MAPI est active.
     //       Utilisé pour calculer les coûts estimés dans le tableau de bord.
     //
@@ -3169,7 +2830,7 @@ function smartermail_ClientArea(array $params): array
     // On itère une fois sur les users déjà enrichis pour catégoriser :
     //   - easOnly    : EAS activé, MAPI non → facturé à easPrice
     //   - mapiOnly   : MAPI activé, EAS non → facturé à mapiPrice
-    //   - combined   : EAS + MAPI tous les deux → facturé à bundlePrice (configoption4)
+    //   - combined   : EAS + MAPI tous les deux → facturé à bundlePrice (price_bundle)
     $easPrice    = $pkg['price_eas'];
     $mapiPrice   = $pkg['price_mapi'];
     $bundlePrice = $pkg['price_bundle'];
@@ -3550,18 +3211,18 @@ function smartermail_ClientArea(array $params): array
     // Récupération de la liste des alias de domaine (ex: « client.ca »
     // redirige tout le courrier vers « client.com »).
     //
-    // La fonctionnalité est conditionnelle à configoption17 > 0.
+    // La fonctionnalité est conditionnelle au forfait (max_domain_aliases > 0).
     // Si désactivée (0), on ne fait aucun appel API inutile et le bloc
     // n'apparaîtra pas dans le template (contrôle par $domainAliasMax).
     //
     // SÉCURITÉ : $domainAliasMax est casté en (int) et forcé ≥ 0 pour
     // éviter toute valeur négative qui contournerait la limite.
     // ─────────────────────────────────────────────────────────────────────
-    $domainAliasMax  = max(0, (int) ($params['configoption17'] ?? 0));
+    $domainAliasMax  = max(0, (int) $pkg['max_domain_aliases']);
     $domainAliases   = [];
 
     // Ne charger les alias que si la fonctionnalité est activée
-    // Cela évite un appel API inutile quand configoption17 = 0
+    // Cela évite un appel API inutile quand le forfait n'en permet aucun
     if ($domainAliasMax > 0) {
         $domainAliases = $api->getDomainAliases($daToken);
     }
@@ -3598,11 +3259,11 @@ function smartermail_ClientArea(array $params): array
             'totalProtoCost'    => $totalProtoCost,
             'totalEstimated'    => $totalEstimated,
             // easEnabled/mapiEnabled = fetch actif (vente ou prix configuré)
-            // easSalesEnabled/mapiSalesEnabled = option proposée aux clients (configoption14/15)
+            // easSalesEnabled/mapiSalesEnabled = option proposée aux clients (offer_eas/offer_mapi du forfait)
             'easEnabled'        => $easEnabled,
             'mapiEnabled'       => $mapiEnabled,
-            'easSalesEnabled'   => $easSalesEnabled,   // Piloté par configoption14
-            'mapiSalesEnabled'  => $mapiSalesEnabled,  // Piloté par configoption15
+            'easSalesEnabled'   => $easSalesEnabled,   // Piloté par offer_eas du forfait
+            'mapiSalesEnabled'  => $mapiSalesEnabled,  // Piloté par offer_mapi du forfait
             'easPrice'          => $easPrice,
             'mapiPrice'         => $mapiPrice,
             'bundlePrice'       => $bundlePrice,
@@ -3636,8 +3297,8 @@ function smartermail_ClientArea(array $params): array
             // la page. Voir clientarea.tpl (smCheckDnsLazy) pour le câblage.
             'dnsNeedsLoad'   => $dnsNeedsLoad,
             // Pré-calculs pour la modale Générateur DMARC :
-            // - configoption22 : RUA suggéré par défaut
-            // - configoption23 : politique suggérée
+            // - dmarc_rua du forfait : RUA suggéré par défaut
+            // - dmarc_policy du forfait : politique suggérée
             'dmarcDefaults'  => [
                 'rua'    => $pkg['dmarc_rua'],
                 'policy' => $pkg['dmarc_policy'],
@@ -3661,7 +3322,7 @@ function smartermail_ClientArea(array $params): array
             // les requêtes inter-sites contre la session du client connecté.
             'csrfToken'      => _sm_csrfToken(),
             // ── Alias de domaine ─────────────────────────────────────────
-            // $domainAliasMax  : limite configurée (configoption17), 0 = désactivé
+            // $domainAliasMax  : limite du forfait (max_domain_aliases), 0 = désactivé
             // $domainAliases   : tableau d'alias retourné par l'API SmarterMail
             // Le template utilise $domainAliasMax pour afficher ou masquer le bloc
             // et pour empêcher l'ajout au-delà de la limite côté interface.
@@ -3863,8 +3524,8 @@ function smartermail_toggledkim(array $params): string
 //  sera automatiquement livré dans la boîte « info@client.com ».
 //
 //  LIMITES :
-//    - Le nombre maximal d'alias est contrôlé par configoption17.
-//    - Si configoption17 = 0, la fonctionnalité est désactivée et les
+//    - Le nombre maximal d'alias est contrôlé par le forfait (max_domain_aliases).
+//    - S'il vaut 0, la fonctionnalité est désactivée et les
 //      actions POST sont rejetées même si le client forge la requête.
 //
 //  SÉCURITÉ :
@@ -3878,7 +3539,7 @@ function smartermail_toggledkim(array $params): string
  * Action POST : Ajouter un alias de domaine.
  *
  * Appelé via formulaire POST depuis l'espace client.
- * Valide le nom de domaine, vérifie la limite configoption17,
+ * Valide le nom de domaine, vérifie la limite du forfait (max_domain_aliases),
  * puis appelle l'API SmarterMail pour créer l'alias.
  *
  * ─────────────────────────────────────────────────────────────────────────────
@@ -3891,9 +3552,9 @@ function smartermail_toggledkim(array $params): string
  *     - Au moins un point (structure domaine.tld)
  *     - Pas de double point, pas de tiret en début/fin de label
  *     - Longueur totale entre 4 et 253 caractères (RFC 1035)
- *  3. La limite configoption17 est vérifiée EN TEMPS RÉEL via l'API
+ *  3. La limite du forfait est vérifiée EN TEMPS RÉEL via l'API
  *     (pas de cache) pour empêcher le dépassement par requêtes concurrentes.
- *  4. Si configoption17 = 0, l'action est refusée immédiatement —
+ *  4. Si le forfait n'autorise aucun alias (0), l'action est refusée immédiatement —
  *     la fonctionnalité est considérée désactivée.
  *  5. strip_tags() + trim() + strtolower() nettoient l'entrée utilisateur.
  *
@@ -3907,13 +3568,15 @@ function smartermail_adddomainalias(array $params): string
 {
     $lang = _sm_lang($params);
 
-    // ── Vérifier que la fonctionnalité est activée (configoption17 > 0) ──
+    // ── Vérifier que la fonctionnalité est activée (forfait : max > 0) ──
     // SÉCURITÉ : même si le bloc est masqué dans le template, un client
     // malveillant pourrait forger la requête POST. On vérifie ici.
-    $maxAliases = max(0, (int) ($params['configoption17'] ?? 0));
+    // (Jusqu'en 1.x : lu dans l'ancien réglage du produit configoption17, ce qui
+    // ignorait la limite du forfait.)
+    $maxAliases = max(0, (int) _sm_packageFromParams($params)['max_domain_aliases']);
     if ($maxAliases <= 0) {
         // Fonctionnalité désactivée — journaliser la tentative suspecte
-        logActivity('SmarterMail [adddomainalias] Attempt while configoption17=0'
+        logActivity('SmarterMail [adddomainalias] Attempt while the plan allows no domain alias'
             . ' | domain: ' . ($params['domain'] ?? '') . ' | service: ' . $params['serviceid']);
         return $lang['err_domain_alias_disabled'] ?? 'Cette fonctionnalité n\'est pas activée.';
     }
@@ -4094,7 +3757,7 @@ function smartermail_adddomainalias(array $params): string
  *  3. On vérifie que l'alias EXISTE RÉELLEMENT dans le domaine avant
  *     d'appeler l'API de suppression — cela empêche un client de forger
  *     une requête pour supprimer un alias d'un autre domaine.
- *  4. Si configoption17 = 0, l'action est refusée (fonctionnalité désactivée).
+ *  4. Si le forfait n'autorise aucun alias (0), l'action est refusée (fonctionnalité désactivée).
  *  5. strip_tags() + trim() + strtolower() nettoient l'entrée utilisateur.
  *
  * Variables $_POST attendues :
@@ -4108,10 +3771,10 @@ function smartermail_deletedomainalias(array $params): string
     $lang = _sm_lang($params);
 
     // ── Vérifier que la fonctionnalité est activée ───────────────────────
-    // Même logique que pour l'ajout : si configoption17 = 0, refuser.
-    $maxAliases = max(0, (int) ($params['configoption17'] ?? 0));
+    // Même logique que pour l'ajout : si le forfait n'autorise aucun alias, refuser.
+    $maxAliases = max(0, (int) _sm_packageFromParams($params)['max_domain_aliases']);
     if ($maxAliases <= 0) {
-        logActivity('SmarterMail [deletedomainalias] Attempt while configoption17=0'
+        logActivity('SmarterMail [deletedomainalias] Attempt while the plan allows no domain alias'
             . ' | domain: ' . ($params['domain'] ?? '') . ' | service: ' . $params['serviceid']);
         return $lang['err_domain_alias_disabled'] ?? 'Cette fonctionnalité n\'est pas activée.';
     }
@@ -4194,7 +3857,7 @@ function smartermail_deletedomainalias(array $params): string
  */
 function smartermail_adduserpage(array $params): array
 {
-    // Config résolue (forfait sinon hérité) — critères mot de passe affichés.
+    // Config du forfait — critères mot de passe affichés.
     $pkg = _sm_packageFromParams($params);
 
     $init = _sm_initDomainAdmin($params);
@@ -4223,8 +3886,8 @@ function smartermail_adduserpage(array $params): array
             'domainBase'       => $domainBase,
             'lang'             => $lang,
             'serviceid'        => $params['serviceid'],
-            'canEAS'           => $pkg['offer_eas'],   // offre EAS (forfait résolu, sinon hérité)
-            'canMAPI'          => $pkg['offer_mapi'],  // offre MAPI (forfait résolu, sinon hérité)
+            'canEAS'           => $pkg['offer_eas'],   // offre EAS (forfait résolu)
+            'canMAPI'          => $pkg['offer_mapi'],  // offre MAPI (forfait résolu)
             'currencySymbol'   => _sm_currencySymbol($params),
             'easPrice'         => $pkg['price_eas'],
             'mapiPrice'        => $pkg['price_mapi'],
@@ -4304,8 +3967,8 @@ function smartermail_createuser(array $params): string
     if ($password === '') {
         $l = _sm_lang($params); return $l['err_pwd_required'] ?? 'Le mot de passe est requis.';
     }
-    // (P1.5) Politique de mot de passe unifiée : longueur (configoption9) + complexité
-    // (configoption10-12) + ne doit pas contenir username/domaine. Non contournable
+    // (P1.5) Politique de mot de passe unifiée : longueur (pwd_min_len) + complexité
+    // (pwd_require_*) + ne doit pas contenir username/domaine. Non contournable
     // par un POST direct (avant : longueur seule, défaut 6, complexité non vérifiée).
     $pwdErr = _sm_validateMailboxPassword($password, $username, $domain, $params);
     if ($pwdErr !== null) {
@@ -4376,7 +4039,7 @@ function smartermail_createuser(array $params): string
 
     // ── EAS si demandé (non bloquant) ─────────────────────────────────────
     // Même logique que saveuser : activer le niveau domaine via SA si nécessaire
-    // avant d'activer par boîte, pour les domaines créés avant configoption14/15.
+    // avant d'activer par boîte, pour les domaines créés avant offer_eas/offer_mapi du forfait.
     if (!empty($_POST['enable_eas'])) {
         $saToken = $init['saToken'] ?? null;
         if ($saToken) {
@@ -4504,7 +4167,7 @@ function smartermail_edituserpage(array $params): array
         }
     }
 
-    // ── Critères de mot de passe (via le forfait résolu, sinon hérité) ────
+    // ── Critères de mot de passe (via le forfait résolu) ──────────────────
     $pkg               = _sm_packageFromParams($params);
     $pwdMinLength      = max(1, (int) $pkg['pwd_min_len']);
     $pwdRequireUpper   = $pkg['pwd_require_upper'];
@@ -4624,8 +4287,8 @@ function smartermail_edituserpage(array $params): array
             'mapiEnabled'      => $mapiEnabled,
             'easWas'           => $easWas,
             'mapiWas'          => $mapiWas,
-            'canEAS'           => $pkg['offer_eas'],   // offre EAS (forfait résolu, sinon hérité)
-            'canMAPI'          => $pkg['offer_mapi'],  // offre MAPI (forfait résolu, sinon hérité)
+            'canEAS'           => $pkg['offer_eas'],   // offre EAS (forfait résolu)
+            'canMAPI'          => $pkg['offer_mapi'],  // offre MAPI (forfait résolu)
             'currencySymbol'   => _sm_currencySymbol($params),
             'easPrice'         => $pkg['price_eas'],
             'mapiPrice'        => $pkg['price_mapi'],
@@ -5093,12 +4756,12 @@ function smartermail_saveuser(array $params): string
     // ── EAS et MAPI — mise à jour seulement si l'offre est activée dans le produit ──
     //
     // LOGIQUE DE SÉCURITÉ :
-    //   On ne touche à EAS/MAPI que si configoption14/15 = 'on' (offre activée).
+    //   On ne touche à EAS/MAPI que si offer_eas/offer_mapi du forfait = 'on' (offre activée).
     //   Cela empêche qu'un client manipule le POST pour activer des protocoles
     //   sur un produit qui ne les propose pas.
     //
     // COMPATIBILITÉ DOMAINES EXISTANTS :
-    //   Les domaines créés avant l'ajout de configoption14/15 peuvent avoir
+    //   Les domaines créés avant l'ajout de offer_eas/offer_mapi du forfait peuvent avoir
     //   enableActiveSyncAccountManagement = false au niveau du domaine dans SM.
     //   La méthode setActiveSyncEnabled() (par boîte) échoue silencieusement si
     //   cette permission domaine est désactivée. On s'assure donc d'activer la
@@ -5483,7 +5146,7 @@ function smartermail_syncprotousage(array $params): string
             ?? 'Impossible de déterminer la période de facturation (nextduedate manquant ?).';
     }
 
-    // Seuil en heures depuis configoption16
+    // Seuil en heures depuis billing_threshold_days du forfait
     $thresholdHours = max(1, (int) (_sm_packageFromParams($params)['billing_threshold_days'] ?? 1)) * 24;
 
     // activated_at = début de la période courante (on ne connaît pas la vraie date)

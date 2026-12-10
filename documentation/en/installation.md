@@ -68,7 +68,7 @@ In WHMCS, go to **Configuration → System Settings → Servers** and **Add New 
 | **Username** | The SmarterMail **sysadmin** account |
 | **Password** | That sysadmin account's password |
 
-The **Hostname** set here also serves as the default used by the client-area DNS guide for Autodiscover when you leave those product options empty — see [Product configuration → Autodiscover](configuration.md#autodiscover).
+The **Hostname** set here also serves as the default used by the client-area DNS guide for Autodiscover when you leave those plan fields empty — see [Product configuration → Autodiscover](configuration.md#autodiscover).
 
 > The sysadmin account must not be subject to **two-factor authentication** or a **forced password change**: SmarterMail then issues a step token, which is rejected on every operation, and the module can do nothing at all. Also make sure its password satisfies the server's password policy.
 
@@ -77,7 +77,7 @@ The **Hostname** set here also serves as the default used by the client-area DNS
 In **Configuration → System Settings → Products/Services**, create or edit a product:
 
 1. **Module Settings tab** — pick `SmarterMail (Email Hosting)` and the server (or server group) from step 5.
-2. **Module Settings** — the options that define your offer (pricing, password policy, protocols customers may enable, DNS values…). **Every option and what it implies is documented in [Product configuration](configuration.md).**
+2. **Plan** — the product's only module setting. Create the plan first in **Addons → SmarterMail — Plans** (rates, limits, protocols customers may enable, DNS values…), then select it here. A product without a plan can't be provisioned. **Every plan field and what it implies is documented in [Product configuration](configuration.md).**
 3. **Pricing tab** — set the recurring price to your **price per GB tier** (see below).
 
 > The monthly price you set is **not** a flat price — it is multiplied by the number of disk usage tiers the customer consumes. Example: a price of `$6.00` with *GB per billing tier* `= 10` bills a customer using 21 GB at `3 × $6.00 = $18.00`. See [Billing model](billing.md).

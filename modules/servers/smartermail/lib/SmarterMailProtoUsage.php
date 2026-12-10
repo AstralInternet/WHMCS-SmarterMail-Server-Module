@@ -49,7 +49,7 @@
  *  protocol        ENUM          — 'eas' | 'mapi'
  *  status          ENUM          — 'grace' | 'active' | 'deleted'
  *  period_start    DATE          — début de la période de facturation
- *  threshold_hours INT           — seuil en heures (configoption16 × 24)
+ *  threshold_hours INT           — seuil en heures (billing_threshold_days du forfait × 24)
  *  activated_at    DATETIME      — moment de l'activation
  *  deleted_at      DATETIME NULL — moment de la désactivation (status=deleted)
  *  billed          TINYINT(1)    — 1 après ajout sur une facture
@@ -221,7 +221,7 @@ function _sm_getBillingPeriod(int $serviceid): array
  * @param int    $serviceid      ID du service WHMCS
  * @param string $email          Adresse courriel (normalisée en minuscules)
  * @param string $protocol       'eas' ou 'mapi'
- * @param int    $thresholdHours Seuil en heures (configoption16 × 24)
+ * @param int    $thresholdHours Seuil en heures (billing_threshold_days du forfait × 24)
  */
 function _sm_recordProtoActivation(
     int    $serviceid,

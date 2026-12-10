@@ -11,7 +11,7 @@
  *
  *   POST de la GUI addon ──► _sm_savePackage()          (mapping + clamps)
  *        mod_sm_packages ──► _sm_getPackage()           (normalisation + masque global)
- *   configoption24 ("3" ou "#3 — Argent") ──► _sm_resolvePackage()
+ *   configoption1 ("#3") / configoption24 (1.x) ──► _sm_resolvePackage()
  *                                             via _sm_packageFromServiceRow()
  *   valeurs consommées par le hook (clamps hooks.php:497-502 répliqués)
  *        ──► _sm_computeBaseCharge() / _sm_quotaMaxSizeBytes()  ──► MONTANTS
@@ -21,13 +21,15 @@
  *
  *   F1  Sauvegarde GUI → lecture : mapping champ-à-champ + clamps (« usage » →
  *       tiers+block ; « fixe » → flat+block ; valeurs hostiles → planchers)
- *   F2  Pont configoption24 : id nu, libellé « #id — nom », forfait inexistant
- *       → repli hérité (+ journal), vide → hérité, supprimé (soft) → hérité
+ *   F2  Choix du forfait : « #id » en configoption1, libellé, produit 1.x non migré
+ *       (configoption24) ; inexistant / supprimé / vide → « sans forfait » (+ journal)
  *   F3  Bout-en-bout « À l'usage » : montants disque exacts + plafond serveur
  *       + lignes EAS/MAPI (réplique exacte du regroupement du hook)
  *   F4  Bout-en-bout « Fixe » : ligne Hosting intacte, aucune ligne, plafond poussé
  *   F5  (mode « masked ») EAS/MAPI désactivé GLOBALEMENT : les offres sont
  *       masquées mais les PRIX restent → la facturation n'est JAMAIS supprimée
+ *   F6  Migration 2.0.0 configoption24 → configoption1 (idempotente, ciblée),
+ *       décompte des produits par forfait, suppression d'un forfait utilisé refusée
  *
  * Usage :  php tools/test_billing_forfaits.php
  *          php tools/test_billing_forfaits.php masked   (variante masquage global)
@@ -219,21 +221,16 @@ namespace {
         ], $over);
     }
 
-    /** Ligne de service simulée (jointure du hook) — legacy VOLONTAIREMENT différent. */
-    function serviceRow(string $co24): object
+    /** Ligne de service simulée (jointure du hook : configoption1 + configoption24). */
+    function serviceRow(string $co1, string $co24 = ''): object
     {
         return (object) [
             'serviceid'      => 101,
             'domain'         => 'client.ca',
             'packageid'      => 55,
             'serverhostname' => 'mail.example.com',
-            // Legacy DIFFÉRENT du forfait → prouve quelle source gagne.
-            'configoption1'  => '25',    // Go/tranche hérité
-            'configoption2'  => '9.99',  // prix EAS hérité
-            'configoption3'  => '8.88',  // prix MAPI hérité
-            'configoption4'  => '0',     // pas de combiné hérité
-            'configoption16' => '7',     // seuil hérité
-            'configoption24' => $co24,   // pont forfait
+            'configoption1'  => $co1,    // « #<id> » (2.0) ou ancien « Go par tranche » (1.x)
+            'configoption24' => $co24,   // ancien emplacement du forfait (1.x)
         ];
     }
 
@@ -288,40 +285,51 @@ namespace {
     ok($pkgH['notify_threshold_pct'] === 100, 'F1 seuil alerte plafonné 100');
 
     // ════════════════════════════════════════════════════════════════════════
-    //  F2 — Pont configoption24 → resolver (id nu, libellé, absent, vide, supprimé)
+    //  F2 — Choix du forfait → resolver (2.0, 1.x non migré, sans forfait)
     // ════════════════════════════════════════════════════════════════════════
-    echo "F2 Pont configoption24 (resolver + replis)\n";
+    echo "F2 Choix du forfait (configoption1 / configoption24, sans forfait)\n";
 
-    $r = _sm_packageFromServiceRow(serviceRow((string) $idU));
-    ok($r['_source'] === 'package' && $r['_package_id'] === $idU, 'F2 id nu → forfait');
-    ok($r['gb_per_tier'] === 10 && moneyEq($r['price_eas'], 2.50), 'F2 valeurs du FORFAIT (pas du legacy 25/9.99)');
+    $r = _sm_packageFromServiceRow(serviceRow('#' . $idU));
+    ok(_sm_hasPlan($r) && $r['_package_id'] === $idU, 'F2 « #id » en configoption1 → forfait');
+    ok($r['gb_per_tier'] === 10 && moneyEq($r['price_eas'], 2.50), 'F2 valeurs du FORFAIT');
 
     $r = _sm_packageFromServiceRow(serviceRow('#' . $idU . ' — Argent'));
-    ok($r['_source'] === 'package' && $r['_package_id'] === $idU, 'F2 libellé « #id — nom » → forfait');
+    ok(_sm_hasPlan($r) && $r['_package_id'] === $idU, 'F2 libellé « #id — nom » → forfait');
+
+    // Produit 1.x pas encore migré : configoption1 = ancien « Go par tranche » (25).
+    $r = _sm_packageFromServiceRow(serviceRow('25', (string) $idU));
+    ok(_sm_hasPlan($r) && $r['_package_id'] === $idU, 'F2 1.x non migré : forfait lu en configoption24');
+    ok($r['gb_per_tier'] === 10, 'F2 1.x non migré : « 25 » de configoption1 ignoré (pas le forfait #25)');
 
     $GLOBALS['SM_TEST_LOG'] = [];
-    $r = _sm_packageFromServiceRow(serviceRow('424242'));
-    ok($r['_source'] === 'legacy', 'F2 forfait inexistant → repli hérité');
-    ok(moneyEq((float) $r['price_eas'], 9.99) && max(1, ((int) $r['gb_per_tier']) ?: 10) === 25, 'F2 repli : valeurs HÉRITÉES (9.99 / 25)');
-    ok((bool) preg_grep('/not found/', $GLOBALS['SM_TEST_LOG']), 'F2 repli journalisé (« not found »)');
+    $r = _sm_packageFromServiceRow(serviceRow('#424242'));
+    ok(!_sm_hasPlan($r) && $r['_source'] === 'none', 'F2 forfait inexistant → sans forfait');
+    ok($r['offer_eas'] === false && $r['offer_mapi'] === false && $r['max_domain_aliases'] === 0,
+        'F2 sans forfait : rien d\'offert (EAS/MAPI, alias)');
+    ok($r['delete_on_terminate'] === false, 'F2 sans forfait : données conservées à la résiliation');
+    ok((bool) preg_grep('/was not found/', $GLOBALS['SM_TEST_LOG']), 'F2 forfait inexistant journalisé');
+    $r = _sm_packageFromServiceRow(serviceRow('#424242'));
+    ok(count(preg_grep('/was not found/', $GLOBALS['SM_TEST_LOG'])) === 1, 'F2 journalisé une seule fois par requête');
 
-    $r = _sm_packageFromServiceRow(serviceRow(''));
-    ok($r['_source'] === 'legacy', 'F2 co24 vide → hérité');
+    ok(!_sm_hasPlan(_sm_packageFromServiceRow(serviceRow(''))), 'F2 aucun forfait choisi → sans forfait');
+    ok(!_sm_hasPlan(_sm_packageFromServiceRow(serviceRow('', (string) $idU))),
+        'F2 choix vide en configoption1 : un configoption24 périmé est ignoré');
+    ok(!_sm_hasPlan(_sm_packageFromServiceRow(serviceRow('25', ''))), 'F2 produit 1.x sans forfait → sans forfait');
 
     // Forfait supprimé (soft-delete) AVANT toute lecture (cache par id).
     $idDel = _sm_savePackage(null, guiPost(['name' => 'Efface']));
     foreach (\WHMCS\Database\Capsule::$tables['mod_sm_packages'] as $rowDel) {
         if ($rowDel->id == $idDel) $rowDel->set('is_deleted', 1);
     }
-    $r = _sm_packageFromServiceRow(serviceRow((string) $idDel));
-    ok($r['_source'] === 'legacy', 'F2 forfait supprimé (soft) → hérité');
+    $r = _sm_packageFromServiceRow(serviceRow('#' . $idDel));
+    ok(!_sm_hasPlan($r), 'F2 forfait supprimé (soft) → sans forfait');
 
     // ════════════════════════════════════════════════════════════════════════
     //  F3 — Bout-en-bout « À l'usage » : la facture d'un NOUVEAU produit
     // ════════════════════════════════════════════════════════════════════════
     echo "F3 Bout-en-bout « À l'usage » (forfait #$idU, produit 6,00 \$/tranche)\n";
 
-    $pkg  = _sm_packageFromServiceRow(serviceRow((string) $idU));
+    $pkg  = _sm_packageFromServiceRow(serviceRow('#' . $idU));
     $hv   = hookView($pkg);
     ok($hv['gbPerTier'] === 10 && $hv['lockDays'] === 30 && $hv['doEasMapi'] === true, 'F3 vue hook (tranche/seuil/protocoles)');
 
@@ -364,7 +372,7 @@ namespace {
     //  F4 — Bout-en-bout « Fixe » : Hosting jamais réécrit, plafond poussé
     // ════════════════════════════════════════════════════════════════════════
     echo "F4 Bout-en-bout « Fixe » (forfait #$idF, produit 12,00 \$)\n";
-    $pkgFx = _sm_packageFromServiceRow(serviceRow((string) $idF));
+    $pkgFx = _sm_packageFromServiceRow(serviceRow('#' . $idF));
     ok($pkgFx['billing_model'] === 'flat' && $pkgFx['overage_mode'] === 'block', 'F4 résolu flat+block');
     foreach ([0.0, 19.99, 20.0, 80.0] as $u) {
         $ch = _sm_computeBaseCharge($pkgFx, ['usageGB' => $u, 'gbPerTier' => 10, 'baseUnitPrice' => 12.00]);
@@ -383,10 +391,53 @@ namespace {
         ok(moneyEq($pkgU['price_eas'], 2.50) && moneyEq($pkgU['price_mapi'], 3.00), 'F5 PRIX intacts (forfait)');
         ok(hookView($pkgU)['doEasMapi'] === true, 'F5 hook facture toujours ($doEasMapi=true)');
         $rl = _sm_packageFromServiceRow(serviceRow(''));
-        ok($rl['offer_eas'] === false && moneyEq((float) $rl['price_eas'], 9.99), 'F5 hérité : offre masquée, prix intact');
+        ok($rl['offer_eas'] === false && moneyEq((float) $rl['price_eas'], 0.0), 'F5 sans forfait : rien d\'offert ni de facturé');
         $Lm = easMapiLines($boxes, $pkgU['price_eas'], $pkgU['price_mapi'], $pkgU['price_bundle']);
         ok(moneyEq($Lm['total'], 21.50), 'F5 lignes EAS/MAPI identiques (21,50)');
     }
+
+    // ════════════════════════════════════════════════════════════════════════
+    //  F6 — Migration 2.0.0, décompte par forfait, suppression protégée
+    // ════════════════════════════════════════════════════════════════════════
+    echo "F6 Migration configoption24 → configoption1 + suppression protégée\n";
+    $mk = fn(int $id, string $type, string $co1, string $co24) => new \WHMCS\Database\FakeRow(
+        ['id' => $id, 'servertype' => $type, 'configoption1' => $co1, 'configoption24' => $co24]);
+    \WHMCS\Database\Capsule::$tables['tblproducts'] = [
+        $mk(494, 'smartermail', '10', (string) $idU),                   // 1.x : id nu (cas réel)
+        $mk(495, 'smartermail', '10', '#' . $idF . ' — Bloc20'),         // 1.x : libellé
+        $mk(496, 'smartermail', '25', ''),                              // 1.x sans forfait
+        $mk(497, 'smartermail', '',   (string) $idU),                   // 2.0 : « aucun » choisi
+        $mk(498, 'smartermail', '#' . $idF, ''),                        // déjà au format 2.0
+        $mk(499, 'cpanel',      '10', (string) $idU),                   // autre module
+    ];
+    $prod = function (int $id) {
+        foreach (\WHMCS\Database\Capsule::$tables['tblproducts'] as $p) if ($p->id == $id) return $p;
+        return null;
+    };
+
+    $GLOBALS['SM_TEST_LOG'] = [];
+    $choices = _sm_configOptionPackageChoices();   // la page produit déclenche la migration
+    ok($prod(494)->configoption1 === '#' . $idU && $prod(494)->configoption24 === (string) $idU,
+        'F6 id nu → « #id » en configoption1, configoption24 intact');
+    ok($prod(495)->configoption1 === '#' . $idF, 'F6 libellé → « #id »');
+    ok($prod(496)->configoption1 === '25', 'F6 produit sans forfait : intact');
+    ok($prod(497)->configoption1 === '', 'F6 choix vide : intact');
+    ok($prod(498)->configoption1 === '#' . $idF, 'F6 déjà migré : intact');
+    ok($prod(499)->configoption1 === '10', 'F6 autre module : intact');
+    ok(count(preg_grep('/moved to the "Plan" setting/', $GLOBALS['SM_TEST_LOG'])) === 2, 'F6 deux migrations journalisées');
+
+    ok(($choices[''] ?? null) === '— Select a plan —' && isset($choices['#' . $idU]) && !isset($choices[(string) $idU]),
+        'F6 menu « Plan » : choix vide + clés « #id »');
+    ok(!isset($choices['#' . $idDel]), 'F6 menu « Plan » : forfait supprimé absent');
+    ok(_sm_packageFromServiceRow(serviceRow($prod(494)->configoption1, $prod(494)->configoption24))['_package_id'] === $idU,
+        'F6 après migration : même forfait résolu');
+
+    $tally = _sm_productPlanTally();
+    ok(($tally[$idU] ?? 0) === 1 && ($tally[$idF] ?? 0) === 2 && count($tally) === 2,
+        'F6 décompte : #' . $idU . ' ×1, #' . $idF . ' ×2 (autre module et choix vide exclus)', json_encode($tally));
+
+    ok(_sm_deletePackage($idU) === false && _sm_getPackage($idU) !== null, 'F6 forfait utilisé : suppression refusée');
+    ok(_sm_deletePackage($idG) === true, 'F6 forfait inutilisé : suppression acceptée');
 
     echo str_repeat('=', 74) . "\n";
     printf("%d assertions — %s\n", $tests, $fail === 0

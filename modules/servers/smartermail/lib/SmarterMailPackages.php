@@ -1,38 +1,37 @@
 <?php
 /**
  * ============================================================================
- *  SmarterMailPackages.php — Forfaits : forme normalisée + resolver + convertisseur
+ *  SmarterMailPackages.php — Forfaits : forme normalisée + resolver
  * ============================================================================
  *
  *  Base du gestionnaire de FORFAITS (packages) — objectif revente. Fournit une
  *  UNIQUE forme normalisée décrivant toute la config d'un produit SmarterMail,
- *  résolue depuis deux origines possibles :
+ *  lue dans le FORFAIT (table mod_sm_packages) que le produit sélectionne.
  *
- *    1. un FORFAIT nommé (table mod_sm_packages), référencé par le produit via
- *       configoption24 ; OU
- *    2. à défaut (configoption24 vide / forfait absent), les 23 configoptions
- *       historiques + mod_sm_product_settings, converties dans la MÊME forme.
+ *  ── LE PRODUIT NE PORTE QU'UN RÉGLAGE : SON FORFAIT (2.0.0) ─────────────────
+ *
+ *  WHMCS numérote les réglages d'un module par POSITION (le 1er déclaré est
+ *  configoption1). Jusqu'en 1.x, 23 réglages « hérités » précédaient le menu
+ *  « Plan », rangé en configoption24. En 2.0.0, ces 23 réglages disparaissent :
+ *  « Plan » devient le seul réglage, donc configoption1, avec des valeurs
+ *  « #<id> » — le « # » les distingue de l'ancien configoption1 (Go par tranche,
+ *  un nombre nu). _sm_migratePlanSlot() recopie configoption24 → configoption1 ;
+ *  tant qu'un produit n'est pas migré, _sm_planIdFromConfig() lit encore
+ *  configoption24. Un produit SANS forfait n'est ni créé (CreateAccount refuse)
+ *  ni refacturé (le hook laisse la facture intacte).
  *
  *  ── PRINCIPES DE SÛRETÉ ─────────────────────────────────────────────────────
  *
- *  • JAMAIS d'exception vers l'appelant : _sm_resolvePackage() retombe sur le
- *    legacy, puis sur les défauts. La facturation/le provisioning ne cassent
- *    jamais à cause de ce module (mêmes garde-fous que _sm_getProductSettings).
+ *  • JAMAIS d'exception vers l'appelant : sans forfait lisible, _sm_resolvePackage()
+ *    renvoie _sm_packageDefaults() marqués « _source = none ». Les appelants qui
+ *    agissent (création, changement de produit, facture) testent _sm_hasPlan().
  *
- *  • BYTE-IDENTIQUE : forfait vide ⇒ le convertisseur reproduit EXACTEMENT le
- *    comportement historique. Le convertisseur réplique le repli CONSOMMATEUR
- *    (`?? X` / `?:`), PAS le `Default` de smartermail_ConfigOptions() — les deux
- *    divergent parfois (spf_primary, billing_threshold_days, delete_on_terminate).
- *
- *  • VALEURS BRUTES pour les champs à PLANCHER DIVERGENT. Deux options sont lues
+ *  • VALEURS BRUTES pour les champs à PLANCHER DIVERGENT. Deux champs sont lus
  *    différemment selon le site d'appel :
- *       - gb_per_tier (co1)            : module `?? 10` vs hook `?: 10`
- *       - billing_threshold_days (co16): module `max(1) … ?? 1` vs hook `max(0) … ?: 0`
- *    Impossible de capturer ces deux sémantiques dans UNE valeur normalisée. On
- *    renvoie donc la valeur BRUTE et CHAQUE site d'appel conserve son expression
- *    complète (défaut + max) en ne changeant QUE la source
- *    (`$params['configoptionN']`/`$service->configoptionN` → `$pkg['champ']`).
- *    Corollaire : ne JAMAIS unifier ces planchers dans le resolver.
+ *       - gb_per_tier            : module `?? 10` vs hook `?: 10`
+ *       - billing_threshold_days : module `max(1) … ?? 1` vs hook `max(0) … ?: 0`
+ *    On renvoie la valeur BRUTE et CHAQUE site d'appel conserve son expression
+ *    complète (défaut + max). Corollaire : ne JAMAIS unifier ces planchers ici.
  *
  *  ── PHP ─────────────────────────────────────────────────────────────────────
  *  Cible PHP 8.0+ (le module utilise str_contains/match). Pas d'enum (8.1) :
@@ -45,8 +44,7 @@ if (!defined('WHMCS')) {
 
 use WHMCS\Database\Capsule;
 
-// Réutilise la sous-forme disque/facturation existante (_sm_getProductSettings,
-// _sm_productSettingsDefaults) et les constantes SM_BILLING_MODELS / SM_OVERAGE_MODES.
+// Constantes SM_BILLING_MODELS / SM_OVERAGE_MODES (+ calcul de facturation).
 require_once __DIR__ . '/SmarterMailProductSettings.php';
 
 // Valeurs autorisées pour la politique DMARC suggérée (whitelist de lecture).
@@ -60,8 +58,10 @@ if (!defined('SM_DMARC_POLICIES')) {
 // ============================================================================
 
 /**
- * Forme normalisée « par défaut » — valeurs sûres équivalentes à un produit sans
- * aucune config. Sert de dernier repli si même la conversion legacy échoue.
+ * Forme normalisée « par défaut » — renvoyée quand le produit n'a AUCUN forfait
+ * lisible (_source = 'none'). Les appelants qui agissent refusent ou s'abstiennent
+ * (_sm_hasPlan) ; le reste (espace client, DNS) s'affiche avec ces valeurs, qui
+ * n'offrent donc rien de facturable : ni EAS/MAPI, ni alias de domaine.
  *
  * @return array
  */
@@ -69,8 +69,8 @@ function _sm_packageDefaults(): array
 {
     return [
         // ── Général / protocoles ──────────────────────────────────────────────
-        'offer_eas'              => true,
-        'offer_mapi'             => true,
+        'offer_eas'              => false,
+        'offer_mapi'             => false,
         'price_eas'              => 0.0,
         'price_mapi'             => 0.0,
         'price_bundle'           => 0.0,
@@ -80,7 +80,7 @@ function _sm_packageDefaults(): array
         'outbound_ip'            => 'default',
         'max_users'              => 0,
         'max_domain_aliases'     => 0,
-        'delete_on_terminate'    => false,  // legacy : configoption8 sans défaut ⇒ false
+        'delete_on_terminate'    => false,  // sans forfait : on garde les données
         // ── Mot de passe ──────────────────────────────────────────────────────
         'pwd_min_len'            => 8,
         'pwd_require_upper'      => true,
@@ -104,21 +104,21 @@ function _sm_packageDefaults(): array
         'per_mailbox_price'      => 0.0,
         'included_gb'            => 0,
         'included_mailboxes'     => 0,
-        'max_mailbox_size_gb'    => 0,      // NOUVEAU — 0 = illimité (no-op)
+        'max_mailbox_size_gb'    => 0,      // 0 = illimité (no-op)
         // ── Meta ──────────────────────────────────────────────────────────────
-        '_source'                => 'legacy',
+        '_source'                => 'none',
         '_package_id'            => null,
     ];
 }
 
 
 // ============================================================================
-//  TABLES (auto-création — modèle _sm_ensureProductSettingsTable)
+//  TABLES (auto-création, cache statique)
 // ============================================================================
 
 /**
  * Crée mod_sm_packages si absente. Cache statique : vérifié une fois par exécution.
- * Non bloquant : en cas d'échec, _sm_getPackage() renverra null → repli legacy.
+ * Non bloquant : en cas d'échec, _sm_getPackage() renverra null → « sans forfait ».
  */
 function _sm_ensurePackagesTable(): void
 {
@@ -147,13 +147,12 @@ function _sm_ensurePackagesTable(): void
                 // un échappement — un « \ » final échappe le guillemet fermant et casse le
                 // CREATE TABLE (SQLSTATE 42000). La valeur réelle est TOUJOURS écrite par
                 // _sm_savePackage() ; ce défaut de colonne n'est jamais la valeur effective
-                // (le resolver lit la ligne enregistrée, ou convertit la config héritée).
+                // (le resolver lit la ligne enregistrée).
                 $t->string('domain_path', 191)->default('');
                 $t->string('outbound_ip', 64)->default('default');
                 $t->integer('max_users')->unsigned()->default(0);
                 $t->integer('max_domain_aliases')->unsigned()->default(0);
-                // NOUVEAU forfait : suppression à la résiliation activée par intention
-                // (le repli legacy, lui, reproduit le quirk configoption8 = false).
+                // Suppression des données à la résiliation : activée par intention.
                 $t->boolean('delete_on_terminate')->default(1);
 
                 // Mot de passe
@@ -308,95 +307,12 @@ function _sm_globalPasswordPolicy(): array
 
 
 // ============================================================================
-//  CONVERTISSEUR legacy → forme normalisée (BYTE-IDENTIQUE)
-// ============================================================================
-
-/**
- * Convertit les configoptions historiques (co1-23) + mod_sm_product_settings dans
- * la forme normalisée, en reproduisant EXACTEMENT les expressions consommateur.
- *
- * @param  array $co   ['configoption1'=>…, … 'configoption24'=>…] (valeurs brutes, ?null)
- * @param  array $ctx  ['pid'=>int, 'serverhostname'=>string]
- * @return array       Forme normalisée (voir _sm_packageDefaults()).
- */
-function _sm_legacyConfigToPackage(array $co, array $ctx = []): array
-{
-    // Getter brut : retourne null si la clé est absente.
-    $g = static function (string $k) use ($co) {
-        return $co[$k] ?? null;
-    };
-
-    // Sous-forme disque/facturation — copiée verbatim de _sm_getProductSettings()
-    // pour que _sm_computeBaseCharge()/_sm_quotaMaxSizeBytes() voient des clés et
-    // des valeurs IDENTIQUES au comportement historique.
-    $pid = (int) ($ctx['pid'] ?? 0);
-    $ps  = _sm_getProductSettings($pid);
-
-    // Disponibilité EAS/MAPI globale (réglage revendeur ; défaut true → byte-identique).
-    // Si le serveur ne propose pas EAS/MAPI, l'offre est forcée à false partout.
-    $easMapiOk = (bool) _sm_getGlobalSetting('eas_mapi_available', true);
-
-    return [
-        // ── Général / protocoles ──────────────────────────────────────────────
-        // Offres EAS/MAPI : (($x ?? 'on') === 'on') ET disponibilité globale du serveur.
-        'offer_eas'              => (($g('configoption14') ?? 'on') === 'on') && $easMapiOk,
-        'offer_mapi'             => (($g('configoption15') ?? 'on') === 'on') && $easMapiOk,
-        // Prix : (float)($x ?? 0). Le hook lit `?: 0` (hooks.php:355-357) — même
-        // résultat que `?? 0` une fois casté en float (les cas limites → 0.0).
-        'price_eas'              => (float) ($g('configoption2') ?? 0),
-        'price_mapi'             => (float) ($g('configoption3') ?? 0),
-        'price_bundle'           => (float) ($g('configoption4') ?? 0),
-        // BRUT — planchers/défauts divergents conservés aux sites d'appel.
-        'billing_threshold_days' => $g('configoption16'),
-        'gb_per_tier'            => $g('configoption1'),
-        // Chemin : ($x ?? défaut) ; le rtrim + append reste au site (smartermail.php:1582).
-        'domain_path'            => ($g('configoption5') ?? 'C:\\SmarterMail\\Domains\\'),
-        'outbound_ip'            => ($g('configoption6') ?? 'default'),
-        'max_users'              => max(0, (int) ($g('configoption7') ?? 0)),
-        'max_domain_aliases'     => max(0, (int) ($g('configoption17') ?? 0)),
-        // configoption8 est lu SANS `??` (smartermail.php:1828) : produit antérieur ⇒ false.
-        'delete_on_terminate'    => (($g('configoption8') ?? null) === 'on'),
-        // ── Mot de passe ──────────────────────────────────────────────────────
-        // Tous les sites lisent `(int)($co9 ?? 8)` ; seul le PLANCHER diffère
-        // (admin max(8) / boîte max(1)) → conservé au site.
-        'pwd_min_len'            => (int) ($g('configoption9') ?? 8),
-        'pwd_require_upper'      => (($g('configoption10') ?? 'on') === 'on'),
-        'pwd_require_lower'      => false,  // aucune règle historique (byte-identique)
-        'pwd_require_digit'      => (($g('configoption11') ?? 'on') === 'on'),
-        'pwd_require_special'    => (($g('configoption12') ?? 'on') === 'on'),
-        // ── DNS ───────────────────────────────────────────────────────────────
-        'spf_primary'            => trim((string) ($g('configoption13') ?? '')),
-        'spf_secondary'          => trim((string) ($g('configoption18') ?? '')),
-        // `?: $serverHost` reste au site (SmarterMailDnsCheck.php:381-382).
-        'autodiscover_host'      => strtolower(trim((string) ($g('configoption19') ?? ''))),
-        'srv_target'             => strtolower(trim((string) ($g('configoption20') ?? ''))),
-        'dmarc_check'            => (($g('configoption21') ?? 'on') === 'on'),
-        'dmarc_rua'              => trim((string) ($g('configoption22') ?? '')),
-        'dmarc_policy'           => trim((string) ($g('configoption23') ?? 'none')),
-        // ── Disque & facturation (verbatim de _sm_getProductSettings) ─────────
-        'billing_model'          => $ps['billing_model'],
-        'quota_gb'               => $ps['quota_gb'],
-        'overage_mode'           => $ps['overage_mode'],
-        'overage_price'          => $ps['overage_price'],
-        'notify_threshold_pct'   => $ps['notify_threshold_pct'],
-        'per_mailbox_price'      => $ps['per_mailbox_price'],
-        'included_gb'            => $ps['included_gb'],
-        'included_mailboxes'     => $ps['included_mailboxes'],
-        'max_mailbox_size_gb'    => 0,  // NOUVEAU — no-op en legacy
-        // ── Meta ──────────────────────────────────────────────────────────────
-        '_source'                => 'legacy',
-        '_package_id'            => null,
-    ];
-}
-
-
-// ============================================================================
 //  LECTURE d'un forfait (mod_sm_packages) → forme normalisée
 // ============================================================================
 
 /**
  * Charge et normalise un forfait par id. Cache statique par id. Renvoie null si
- * id invalide, forfait absent/supprimé, ou erreur (→ l'appelant retombe legacy).
+ * id invalide, forfait absent/supprimé, ou erreur (→ « sans forfait »).
  *
  * @param  int $id
  * @return array|null
@@ -478,8 +394,8 @@ function _sm_getPackage(int $id): ?array
 // ============================================================================
 
 /**
- * Extrait l'id de forfait depuis la valeur de configoption24. Tolère la valeur
- * brute ("3") comme un libellé ("#3 — Argent") → survit aux renommages.
+ * Extrait un id de forfait d'une valeur brute. Tolère l'id nu ("3", configoption24
+ * en 1.x), la clé du menu 2.0 ("#3") et un libellé ("#3 — Argent").
  *
  * @param  string $raw
  * @return int    0 si aucun.
@@ -497,42 +413,77 @@ function _sm_parsePackageId(string $raw): int
 }
 
 /**
- * POINT D'ENTRÉE. Résout la config normalisée depuis une carte de configoptions
- * + un contexte. Ne lève JAMAIS : forfait → legacy → défauts.
+ * Id du forfait choisi par un produit, depuis ses configoptions brutes :
  *
- * @param  array $co   ['configoption1'..'configoption24'] (brutes, ?null)
+ *   configoption1 = « #<id> »  → ce forfait (menu « Plan », 2.0.0) ;
+ *   configoption1 = ''         → aucun forfait (choix « — Select a plan — ») ;
+ *   autre (nombre nu)          → produit 1.x pas encore migré : configoption1 est
+ *                                encore l'ancien « Go par tranche » et le forfait
+ *                                est en configoption24 (voir _sm_migratePlanSlot).
+ *
+ * @param  array $co ['configoption1' => ?string, 'configoption24' => ?string]
+ * @return int   0 si aucun.
+ */
+function _sm_planIdFromConfig(array $co): int
+{
+    $slot1 = trim((string) ($co['configoption1'] ?? ''));
+    if ($slot1 === '') {
+        return 0;
+    }
+    if ($slot1[0] === '#') {
+        return _sm_parsePackageId($slot1);
+    }
+    return _sm_parsePackageId((string) ($co['configoption24'] ?? ''));
+}
+
+/**
+ * Vrai si la config résolue vient d'un forfait, faux pour les défauts « sans
+ * forfait ». À tester avant toute action qui en dépend (création, changement de
+ * produit, facture).
+ *
+ * @param  array $pkg  Sortie de _sm_resolvePackage() / des adaptateurs.
+ * @return bool
+ */
+function _sm_hasPlan(array $pkg): bool
+{
+    return ($pkg['_source'] ?? '') === 'package';
+}
+
+/**
+ * POINT D'ENTRÉE. Résout la config normalisée d'un produit depuis ses
+ * configoptions. Ne lève JAMAIS : le forfait choisi, sinon _sm_packageDefaults()
+ * (« _source = none »).
+ *
+ * @param  array $co   ['configoption1' => ?string, 'configoption24' => ?string]
  * @param  array $ctx  ['pid'=>int, 'serverhostname'=>string]
  * @return array       Forme normalisée.
  */
 function _sm_resolvePackage(array $co, array $ctx = []): array
 {
+    static $logged = [];
     $resolved = null;
     try {
-        $pkgId = _sm_parsePackageId((string) ($co['configoption24'] ?? ''));
+        $pkgId = _sm_planIdFromConfig($co);
         if ($pkgId > 0) {
-            $pkg = _sm_getPackage($pkgId);
-            if ($pkg !== null) {
-                $resolved = $pkg;
-            } else {
-                // Forfait référencé mais absent/supprimé → repli legacy (journalisé 1×).
-                logActivity('SmarterMail [packages] plan #' . $pkgId
-                    . ' is referenced but not found → falling back to the legacy configuration.');
+            $resolved = _sm_getPackage($pkgId);
+            // Forfait référencé mais absent/supprimé : une fois par requête et par produit.
+            $key = $pkgId . '/' . (int) ($ctx['pid'] ?? 0);
+            if ($resolved === null && !isset($logged[$key])) {
+                $logged[$key] = true;
+                logActivity('SmarterMail [packages] plan #' . $pkgId . ' selected by product #'
+                    . (int) ($ctx['pid'] ?? 0) . ' was not found → the product has no usable plan.');
             }
         }
-        if ($resolved === null) {
-            $resolved = _sm_legacyConfigToPackage($co, $ctx);
-        }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] resolve EXCEPTION → fallback: ' . $e->getMessage());
-        try {
-            $resolved = _sm_legacyConfigToPackage($co, $ctx);
-        } catch (\Throwable $e2) {
-            $resolved = _sm_packageDefaults();
-        }
+        logActivity('SmarterMail [packages] resolve EXCEPTION: ' . $e->getMessage());
+        $resolved = null;
+    }
+    if ($resolved === null) {
+        $resolved = _sm_packageDefaults();
     }
     // Politique de mot de passe = GLOBALE (déplacée hors des forfaits) : on la superpose
-    // à la forme résolue quelle que soit sa source (forfait OU hérité). Ainsi tous les
-    // consommateurs ($pkg['pwd_*']) restent inchangés, seule la SOURCE change.
+    // à la forme résolue quelle que soit sa source. Ainsi tous les consommateurs
+    // ($pkg['pwd_*']) restent inchangés, seule la SOURCE change.
     return array_merge($resolved, _sm_globalPasswordPolicy());
 }
 
@@ -545,10 +496,10 @@ function _sm_resolvePackage(array $co, array $ctx = []): array
  */
 function _sm_packageFromParams(array $params): array
 {
-    $co = [];
-    for ($i = 1; $i <= 24; $i++) {
-        $co['configoption' . $i] = $params['configoption' . $i] ?? null;
-    }
+    $co = [
+        'configoption1'  => $params['configoption1'] ?? null,
+        'configoption24' => $params['configoption24'] ?? null,  // produit pas encore migré
+    ];
     $ctx = [
         'pid'            => (int) ($params['pid'] ?? 0),
         'serverhostname' => (string) ($params['serverhostname'] ?? ''),
@@ -559,18 +510,17 @@ function _sm_packageFromParams(array $params): array
 /**
  * Adaptateur — contexte HOOK : ligne $service issue d'une jointure tblproducts
  * (le hook InvoiceCreation lit $service->configoptionN, pas $params). Le SELECT
- * du hook doit exposer configoption1..24 + packageid + serverhostname.
+ * du hook doit exposer configoption1 + configoption24 + packageid + serverhostname.
  *
  * @param  object $row
  * @return array
  */
 function _sm_packageFromServiceRow(object $row): array
 {
-    $co = [];
-    for ($i = 1; $i <= 24; $i++) {
-        $k = 'configoption' . $i;
-        $co[$k] = $row->$k ?? null;
-    }
+    $co = [
+        'configoption1'  => $row->configoption1 ?? null,
+        'configoption24' => $row->configoption24 ?? null,  // produit pas encore migré
+    ];
     $ctx = [
         'pid'            => (int) ($row->packageid ?? 0),
         'serverhostname' => (string) ($row->serverhostname ?? ''),
@@ -578,25 +528,109 @@ function _sm_packageFromServiceRow(object $row): array
     return _sm_resolvePackage($co, $ctx);
 }
 
+/**
+ * Nombre de produits SmarterMail qui choisissent chaque forfait : [id => n].
+ *
+ * @return array<int,int>|null  null si la lecture échoue (l'appelant décide).
+ */
+function _sm_productPlanTally(): ?array
+{
+    try {
+        $tally = [];
+        $prods = Capsule::table('tblproducts')
+            ->where('servertype', 'smartermail')
+            ->get(['configoption1', 'configoption24']);
+        foreach ($prods as $pr) {
+            $id = _sm_planIdFromConfig([
+                'configoption1'  => $pr->configoption1 ?? null,
+                'configoption24' => $pr->configoption24 ?? null,
+            ]);
+            if ($id > 0) {
+                $tally[$id] = ($tally[$id] ?? 0) + 1;
+            }
+        }
+        return $tally;
+    } catch (\Throwable $e) {
+        logActivity('SmarterMail [packages] counting products per plan failed: ' . $e->getMessage());
+        return null;
+    }
+}
+
 
 // ============================================================================
-//  DROPDOWN WHMCS (configoption24) — choix de forfait
+//  MIGRATION 2.0.0 — le menu « Plan » passe de configoption24 à configoption1
 // ============================================================================
 
 /**
- * Choix pour le dropdown configoption24 :
- *   ['' => '(Legacy — options above)', '<id>' => '#<id> — <nom>', …]
+ * Recopie le forfait de chaque produit SmarterMail de configoption24 vers
+ * configoption1, au format « #<id> » (clé du menu « Plan »), pour que la page
+ * produit l'affiche sélectionné.
  *
- * Tableau associatif (clé = id STABLE) → survit au renommage d'un forfait, et
- * insensible aux virgules dans les noms. _sm_parsePackageId() récupère l'id que
- * WHMCS stocke la clé OU le libellé. En cas d'absence de table / d'erreur, seule
- * l'option « héritée » est renvoyée → la page produit ne casse jamais.
+ * Idempotente, sans drapeau : un produit dont configoption1 vaut déjà « #… » ou
+ * '' (aucun forfait choisi) n'est jamais touché, ni un produit sans forfait en
+ * configoption24. Rien ne dépend de son succès : tant qu'un produit n'est pas
+ * migré, _sm_planIdFromConfig() lit configoption24. configoption24 reste intact.
+ *
+ * Appelée par la page addon (la première page après une mise à jour en un clic),
+ * par le menu « Plan » de la page produit et par le cron quotidien.
+ */
+function _sm_migratePlanSlot(): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    try {
+        $rows = Capsule::table('tblproducts')
+            ->where('servertype', 'smartermail')
+            ->get(['id', 'configoption1', 'configoption24']);
+        foreach ($rows as $r) {
+            $slot1 = trim((string) ($r->configoption1 ?? ''));
+            if ($slot1 === '' || $slot1[0] === '#') {
+                continue;  // déjà au format 2.0 (ou « aucun forfait » choisi)
+            }
+            $pkgId = _sm_parsePackageId((string) ($r->configoption24 ?? ''));
+            if ($pkgId <= 0) {
+                continue;  // produit 1.x sans forfait : rien à reporter
+            }
+            Capsule::table('tblproducts')
+                ->where('id', (int) $r->id)
+                ->update(['configoption1' => '#' . $pkgId]);
+            logActivity(sprintf(
+                'SmarterMail [plans] Product #%d: plan #%d moved to the "Plan" setting '
+                . '(configoption1, previously "%s").',
+                (int) $r->id, $pkgId, $slot1
+            ));
+        }
+    } catch (\Throwable $e) {
+        logActivity('SmarterMail [plans] moving the plan to configoption1 failed: ' . $e->getMessage());
+    }
+}
+
+
+// ============================================================================
+//  DROPDOWN WHMCS (configoption1) — choix de forfait
+// ============================================================================
+
+/**
+ * Choix du menu « Plan » (seul réglage du produit, donc configoption1) :
+ *   ['' => '— Select a plan —', '#<id>' => '#<id> — <nom>', …]
+ *
+ * Clé « #<id> » STABLE (WHMCS stocke la clé) → survit au renommage d'un forfait,
+ * insensible aux virgules dans les noms, et distincte de l'ancien configoption1
+ * (un nombre nu). En cas d'absence de table / d'erreur, seul le choix vide est
+ * renvoyé → la page produit ne casse jamais.
  *
  * @return array<string,string>
  */
 function _sm_configOptionPackageChoices(): array
 {
-    $choices = ['' => '(Legacy — options above)'];
+    // La page produit doit afficher le forfait déjà choisi en 1.x.
+    _sm_migratePlanSlot();
+
+    $choices = ['' => '— Select a plan —'];
     try {
         _sm_ensurePackagesTable();
         $rows = Capsule::table('mod_sm_packages')
@@ -604,10 +638,10 @@ function _sm_configOptionPackageChoices(): array
             ->orderBy('name')
             ->get(['id', 'name']);
         foreach ($rows as $r) {
-            $choices[(string) $r->id] = '#' . $r->id . ' — ' . $r->name;
+            $choices['#' . $r->id] = '#' . $r->id . ' — ' . $r->name;
         }
     } catch (\Throwable $e) {
-        // Table absente / erreur → uniquement l'option héritée (aucune casse).
+        // Table absente / erreur → uniquement le choix vide (aucune casse).
     }
     return $choices;
 }
@@ -720,8 +754,9 @@ function _sm_savePackage(?int $id, array $data): int
 }
 
 /**
- * Soft-delete d'un forfait (is_deleted=1). Ne casse PAS les produits qui le
- * référencent encore : le resolver retombe alors sur la config héritée (+ log).
+ * Soft-delete d'un forfait (is_deleted=1). REFUSÉ tant qu'un produit le choisit :
+ * sans forfait, ses services ne seraient plus ni créés ni refacturés. Refusé aussi
+ * si ce décompte est illisible (on ne supprime pas à l'aveugle).
  *
  * @param  int $id
  * @return bool
@@ -729,6 +764,13 @@ function _sm_savePackage(?int $id, array $data): int
 function _sm_deletePackage(int $id): bool
 {
     if ($id <= 0) {
+        return false;
+    }
+    $tally = _sm_productPlanTally();
+    if ($tally === null || ($tally[$id] ?? 0) > 0) {
+        logActivity('SmarterMail [packages] plan #' . $id . ' not deleted: '
+            . ($tally === null ? 'could not check which products use it.'
+                : 'used by ' . $tally[$id] . ' product(s).'));
         return false;
     }
     try {

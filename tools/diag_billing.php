@@ -149,8 +149,7 @@ $svc = Capsule::table('tblhosting')
     ->select(
         'tblhosting.domain', 'tblhosting.domainstatus',
         'tblproducts.servertype',
-        'tblproducts.configoption2', 'tblproducts.configoption3',
-        'tblproducts.configoption4', 'tblproducts.configoption16',
+        'tblproducts.configoption1', 'tblproducts.configoption24',  // forfait (2.0 / avant migration)
         'tblservers.hostname', 'tblservers.secure', 'tblservers.port',
         'tblservers.username', 'tblservers.password'
     )
@@ -161,13 +160,24 @@ if (!$svc) {
     exit(1);
 }
 $isSmarterMail = ($svc->servertype === 'smartermail');
-$lockDays      = (int) ($svc->configoption16 ?: 0);
+
+// Forfait du produit (seule source des réglages depuis 2.0.0). Lecture DIRECTE de
+// mod_sm_packages : le resolver pourrait créer une table ou journaliser.
+require_once $ROOT . '/modules/servers/smartermail/lib/SmarterMailPackages.php';
+$planId = _sm_planIdFromConfig(['configoption1' => $svc->configoption1, 'configoption24' => $svc->configoption24]);
+$plan   = ($planId > 0 && Capsule::schema()->hasTable('mod_sm_packages'))
+    ? Capsule::table('mod_sm_packages')->where('id', $planId)->where('is_deleted', 0)->first()
+    : null;
+$lockDays      = $plan ? (int) $plan->billing_threshold_days : 0;
 dline('Domaine', (string) $svc->domain);
 dline('Statut', (string) $svc->domainstatus . ($svc->domainstatus === 'Active' ? ' ✓' : ' ⚠ (non actif)'));
 dline('servertype', (string) $svc->servertype . ($isSmarterMail ? ' ✓' : ' ✗ (PAS ce module !)'));
-dline('Prix EAS / MAPI / combo', sprintf('%.2f / %.2f / %.2f',
-    (float) $svc->configoption2, (float) $svc->configoption3, (float) $svc->configoption4));
-dline('Seuil (configoption16)', $lockDays
+dline('Forfait', $plan ? ('#' . $planId . ' — ' . $plan->name . ' ✓')
+    : ($planId > 0 ? '#' . $planId . ' introuvable ✗' : 'aucun ✗')
+    . ($plan ? '' : ' → facture laissée au prix du produit, sans EAS/MAPI'));
+dline('Prix EAS / MAPI / combo', $plan ? sprintf('%.2f / %.2f / %.2f',
+    (float) $plan->price_eas, (float) $plan->price_mapi, (float) $plan->price_bundle) : '—');
+dline('Seuil (billing_threshold_days)', $lockDays
     . ($lockDays >= 1 ? '  → Phase 1 (DB) active' : '  → Phase 1 OFF ; Phase 2 (live API) uniquement'));
 
 // ── 6. Connexion API SmarterMail (prod) ──────────────────────────────────
@@ -287,7 +297,7 @@ if (!$isSmarterMail) {
     echo "      erroné : ressaisissez-le, ou vérifiez pare-feu/SSL vers le serveur SmarterMail.\n";
 } elseif (!$phase1WillBill && !$phase2WillBill) {
     echo "  ✗ Connexion OK mais aucune source de facturation EAS/MAPI pour ce service :\n";
-    echo "      - Phase 1 (DB) : " . ($lockDays < 1 ? "désactivée (configoption16=0)" : "rien de facturable (billed=1 ?)") . "\n";
+    echo "      - Phase 1 (DB) : " . ($lockDays < 1 ? "désactivée (seuil du forfait = 0)" : "rien de facturable (billed=1 ?)") . "\n";
     echo "      - Phase 2 (live) : 0 boîte EAS/MAPI active sur ce domaine (EAS=$easCount, MAPI=$mapiCount)\n";
     echo "    → « 0 ligne » est alors NORMAL pour ce service. Testez avec un service ayant des boîtes EAS/MAPI.\n";
 } else {

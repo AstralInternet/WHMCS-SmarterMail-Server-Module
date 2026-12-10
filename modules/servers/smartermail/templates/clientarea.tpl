@@ -1725,7 +1725,7 @@
 
 {* ══ Section : Alias de domaine ═════════════════════════════════════════════ *}
 {*
-  Affichée UNIQUEMENT si configoption17 > 0 (fonctionnalité activée).
+  Affichée UNIQUEMENT si max_domain_aliases du forfait > 0 (fonctionnalité activée).
   Positionnée sous le bloc "Comptes courriel" (anciennement sous DNS) — l'idée
   étant que les alias de domaine sont une extension de la gestion des comptes
   plutôt qu'une vérification DNS, donc plus naturellement à proximité.
@@ -2281,8 +2281,8 @@
   via _sm_buildDmarcRecord() pour cohérence si besoin de validation back-end.
 
   Pré-remplissage :
-    - Politique  : configoption23 (passé par $dmarcDefaults.policy)
-    - RUA        : configoption22 (passé par $dmarcDefaults.rua)
+    - Politique  : dmarc_policy du forfait (passé par $dmarcDefaults.policy)
+    - RUA        : dmarc_rua du forfait (passé par $dmarcDefaults.rua)
     - Autres     : valeurs par défaut RFC 7489
 *}
 <div class="sm-overlay" id="sm-dmarc-builder-modal" onclick="smBg(event,'sm-dmarc-builder-modal')">

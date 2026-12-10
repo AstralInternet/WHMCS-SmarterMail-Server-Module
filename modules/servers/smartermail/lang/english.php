@@ -461,6 +461,8 @@ $_lang = [
     // %s = domain name — displayed in admin panel during provisioning
     'err_domain_exists'        => 'Error: Domain "%s" already exists in SmarterMail. Create the service manually or contact your administrator.',
     'err_domain_duplicate'     => 'Error: Domain "%s" is already in use in SmarterMail.',
+    // Product without a SmarterMail plan — displayed in admin panel (Create, ChangePackage)
+    'err_no_plan'              => 'This product has no SmarterMail plan. Select one in the product\'s Module Settings ("Plan").',
     // %s = API error message returned by SmarterMail
     'err_create_domain'        => 'Error creating domain: %s',
     'err_config_domain'        => 'Error configuring domain (domain deleted): %s',
@@ -489,7 +491,7 @@ $_lang = [
     'err_pwd_required'         => 'Password is required.',
     'err_new_pwd_empty'        => 'The new password cannot be empty.',
     'err_pwd_too_short'        => 'Password is too short.',
-    // %d = minimum length configured in configoption9
+    // %d = minimum length configured in pwd_min_len (global policy)
     'err_pwd_min_length'       => 'Password must contain at least %d characters.',
     'err_pwd_no_upper'         => 'Password must contain at least one uppercase letter (A-Z).',
     'err_pwd_no_lower'         => 'Password must contain at least one lowercase letter (a-z).',
@@ -666,7 +668,7 @@ $_lang = [
     'dns_generic_spf_n4' => 'Save the record.',
     // ── EAS/MAPI usage-based billing — Client area ───────────────────────────
     // Notice displayed below EAS/MAPI checkboxes in add/edit address pages.
-    // {days} is replaced dynamically with the configoption16 value.
+    // {days} is replaced dynamically with the billing_threshold_days (plan) value.
     'proto_billing_notice'         => 'If EAS or MAPI is active, it will be billed for the current month. If deactivated within {days} day(s), no charge applies.',
 
     // Billing detail popup (i button next to the amount)
@@ -795,7 +797,7 @@ $_lang = [
     //
     //  These strings are used in the client area panel displayed below the DNS
     //  records section. The panel shows existing aliases as pills, lets the
-    //  client add new ones (up to configoption17), and delete them after
+    //  client add new ones (up to max_domain_aliases (plan)), and delete them after
     //  confirmation.
     // ═══════════════════════════════════════════════════════════════════════════
 

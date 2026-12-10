@@ -463,6 +463,8 @@ $_lang = [
     // %s = nom de domaine — affiché dans le panneau admin lors du provisionnement
     'err_domain_exists'        => 'Erreur : Le domaine « %s » existe déjà dans SmarterMail. Créez manuellement le service ou contactez votre administrateur.',
     'err_domain_duplicate'     => 'Erreur : Le domaine « %s » est déjà utilisé dans SmarterMail.',
+    // Produit sans forfait SmarterMail — affiché dans le panneau admin (Create, ChangePackage)
+    'err_no_plan'              => 'Ce produit n\'a aucun forfait SmarterMail. Choisissez-en un dans les réglages du module du produit (« Plan »).',
     // %s = message d'erreur retourné par l'API SmarterMail
     'err_create_domain'        => 'Erreur lors de la création du domaine : %s',
     'err_config_domain'        => 'Erreur lors de la configuration du domaine (domaine supprimé) : %s',
@@ -491,7 +493,7 @@ $_lang = [
     'err_pwd_required'         => 'Le mot de passe est requis.',
     'err_new_pwd_empty'        => 'Le nouveau mot de passe ne peut pas être vide.',
     'err_pwd_too_short'        => 'Le mot de passe est trop court.',
-    // %d = longueur minimale configurée dans configoption9
+    // %d = longueur minimale configurée dans pwd_min_len (politique globale)
     'err_pwd_min_length'       => 'Le mot de passe doit contenir au moins %d caractères.',
     'err_pwd_no_upper'         => 'Le mot de passe doit contenir au moins une lettre majuscule (A-Z).',
     'err_pwd_no_lower'         => 'Le mot de passe doit contenir au moins une lettre minuscule (a-z).',
@@ -668,7 +670,7 @@ $_lang = [
     'dns_generic_spf_n4'     => 'Sauvegardez l\'enregistrement.',
     // ── Facturation EAS/MAPI basée sur l'utilisation — Espace client ─────────
     // Avis affiché sous les cases EAS/MAPI dans l'ajout et la modification d'adresse.
-    // {days} est remplacé dynamiquement par la valeur de configoption16.
+    // {days} est remplacé dynamiquement par la valeur de billing_threshold_days du forfait.
     'proto_billing_notice'         => 'Si EAS ou MAPI est actif, il sera facturé pour le mois en cours. Si désactivé en moins de {days} jour(s), aucun frais ne s\'applique.',
 
     // Popup de détail de facturation (bouton i à côté du montant)
@@ -798,7 +800,7 @@ $_lang = [
     //  Ces chaînes sont utilisées dans le panneau de l'espace client affiché
     //  sous la section des enregistrements DNS. Le panneau montre les alias
     //  existants sous forme de pills, permet d'en ajouter (jusqu'à la limite
-    //  configoption17) et de les supprimer après confirmation.
+    //  max_domain_aliases du forfait) et de les supprimer après confirmation.
     // ═══════════════════════════════════════════════════════════════════════════
 
     // ── Titre de section et description ───────────────────────────────────────
