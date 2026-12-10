@@ -115,7 +115,7 @@ function _sm_ensureProductSettingsTable(): void
     } catch (\Throwable $e) {
         // Non bloquant : en l'absence de table, _sm_getProductSettings() renvoie
         // les défauts → la facturation reste identique au comportement historique.
-        logActivity('SmarterMail [product-settings] création table échouée : ' . $e->getMessage());
+        logActivity('SmarterMail [product-settings] table creation failed: ' . $e->getMessage());
     }
 }
 
@@ -172,8 +172,8 @@ function _sm_getProductSettings(int $productId): array
 
     } catch (\Throwable $e) {
         // Repli défauts sur TOUTE erreur — jamais casser la facturation.
-        logActivity('SmarterMail [product-settings] lecture échouée (produit #'
-            . $productId . ') : ' . $e->getMessage());
+        logActivity('SmarterMail [product-settings] read failed (product #'
+            . $productId . '): ' . $e->getMessage());
         return $cache[$productId] = $defaults;
     }
 }
@@ -355,8 +355,8 @@ function _sm_saveProductSettings(int $productId, array $data): bool
         );
         return true;
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [product-settings] écriture échouée (produit #'
-            . $productId . ') : ' . $e->getMessage());
+        logActivity('SmarterMail [product-settings] write failed (product #'
+            . $productId . '): ' . $e->getMessage());
         return false;
     }
 }

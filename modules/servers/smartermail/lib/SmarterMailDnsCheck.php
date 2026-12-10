@@ -83,9 +83,9 @@ function _sm_ensureDnsCacheTable(): void
             $table->index('cached_at', 'idx_sm_dns_cached_at'); // purge possible
         });
 
-        logActivity('SmarterMail [dns-cache] Table mod_sm_dns_cache créée.');
+        logActivity('SmarterMail [dns-cache] Table mod_sm_dns_cache created.');
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [dns-cache] Erreur création table : ' . $e->getMessage());
+        logActivity('SmarterMail [dns-cache] Table creation error: ' . $e->getMessage());
     }
 }
 
@@ -201,8 +201,8 @@ function _sm_dnsLookup(
         );
     } catch (\Throwable $e) {
         // Non bloquant — l'absence de cache ralentit mais n'empêche rien
-        logActivity('SmarterMail [dns-cache] Échec écriture cache pour '
-            . $host . '/' . $typeStr . ' : ' . $e->getMessage());
+        logActivity('SmarterMail [dns-cache] Cache write failed for '
+            . $host . '/' . $typeStr . ': ' . $e->getMessage());
     }
 
     return $result;
@@ -703,7 +703,7 @@ function _sm_purgeDnsCacheForDomain(string $domain): int
             })
             ->delete();
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [dns-cache] Erreur purge domaine ' . $domain . ' : ' . $e->getMessage());
+        logActivity('SmarterMail [dns-cache] Error purging domain ' . $domain . ': ' . $e->getMessage());
         return 0;
     }
 }
@@ -730,7 +730,7 @@ function _sm_cleanDnsCacheStale(int $maxAgeSeconds = 604800): int
             ->where('cached_at', '<', $cutoff)
             ->delete();
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [dns-cache] Erreur nettoyage entrées périmées : ' . $e->getMessage());
+        logActivity('SmarterMail [dns-cache] Error cleaning up stale entries: ' . $e->getMessage());
         return 0;
     }
 }

@@ -342,7 +342,7 @@ function _sm_getAdminUsername(): string
             ->value('username');
         $cached = (string) ($username ?? '');
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [getAdminUsername] EXCEPTION : ' . $e->getMessage());
+        logActivity('SmarterMail [getAdminUsername] EXCEPTION: ' . $e->getMessage());
         $cached = '';
     }
 
@@ -439,7 +439,7 @@ add_hook('InvoiceCreation', 1, function (array $params) {
             }
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail InvoiceCreation [langue/devise client] : ' . $e->getMessage());
+        logActivity('SmarterMail InvoiceCreation [client language/currency]: ' . $e->getMessage());
     }
     // Repli langue : langue système (historique) ; repli devise : défaut → '$'.
     $invoiceLang     = _sm_invoiceLang($invClientLang);
@@ -542,7 +542,7 @@ add_hook('InvoiceCreation', 1, function (array $params) {
                 $daToken = $api->loginDomainAdmin($saToken, $service->domain);
             }
         } catch (\Exception $e) {
-            logActivity('SmarterMail InvoiceCreation [API connexion] EXCEPTION '
+            logActivity('SmarterMail InvoiceCreation [API connection] EXCEPTION '
                 . '(service #' . $serviceId . '): ' . $e->getMessage());
         }
 
@@ -581,7 +581,7 @@ add_hook('InvoiceCreation', 1, function (array $params) {
                 }
             }
         } catch (\Exception $e) {
-            logActivity('SmarterMail InvoiceCreation [disque] EXCEPTION '
+            logActivity('SmarterMail InvoiceCreation [disk] EXCEPTION '
                 . '(service #' . $serviceId . '): ' . $e->getMessage());
         }
 
@@ -591,10 +591,10 @@ add_hook('InvoiceCreation', 1, function (array $params) {
         // l'admin doit intervenir (facture immuable en WHMCS 9).
         if ($usageGB <= 0) {
             logActivity(sprintf(
-                'SmarterMail InvoiceCreation [disque] AVERTISSEMENT : aucune métrique '
-                . 'disk_gb fiable (> 0) pour service #%d (domaine %s) — ligne disque '
-                . 'facturée au minimum (1 tranche). Vérifiez la collecte de métriques '
-                . '/ la connexion SmarterMail si le domaine n\'est pas réellement vide.',
+                'SmarterMail InvoiceCreation [disk] WARNING: no reliable disk_gb '
+                . 'metric (> 0) for service #%d (domain %s) — disk line '
+                . 'billed at the minimum (1 tranche). Check metric collection '
+                . '/ the SmarterMail connection if the domain is not actually empty.',
                 $serviceId, $service->domain ?? ''
             ));
         }
@@ -729,7 +729,7 @@ add_hook('InvoiceCreation', 1, function (array $params) {
         // bannière/jauge côté client viendra à l'étape 4.
         if (!empty($charge['quota']['gb']) && !empty($charge['quota']['over'])) {
             logActivity(sprintf(
-                'SmarterMail InvoiceCreation [quota] service #%d (%s) : usage %.2f Go > quota %d Go '
+                'SmarterMail InvoiceCreation [quota] service #%d (%s): usage %.2f GB > quota %d GB '
                     . '(%.1f%%, mode %s).',
                 $serviceId, $service->domain ?? '', $usageGB,
                 (int) $charge['quota']['gb'], (float) $charge['quota']['usagePct'],
@@ -960,14 +960,14 @@ add_hook('InvoiceCreation', 1, function (array $params) {
 
             } catch (\Exception $e) {
                 logActivity('SmarterMail InvoiceCreation [Phase 2 live-api] EXCEPTION '
-                    . '(service #' . $serviceId . ', domaine: ' . ($service->domain ?? '') . '): '
+                    . '(service #' . $serviceId . ', domain: ' . ($service->domain ?? '') . '): '
                     . $e->getMessage());
             }
         } elseif ($doEasMapi) {
             // Token DA absent : seule la Phase 2 (live) est ignorée. La Phase 1
             // (proto_usage, basée DB) a déjà pu facturer les suppléments tracés.
-            logActivity('SmarterMail InvoiceCreation: Token DA absent — '
-                . 'Phase 2 live ignorée, Phase 1 proto_usage appliquée '
+            logActivity('SmarterMail InvoiceCreation: DA token missing — '
+                . 'live Phase 2 skipped, Phase 1 proto_usage applied '
                 . '(service #' . $serviceId . ').');
         }
 
@@ -991,15 +991,15 @@ add_hook('InvoiceCreation', 1, function (array $params) {
             // Rien à modifier (modèle 'flat' sans EAS/MAPI ni excédent) : la ligne
             // Hosting reste au prix produit. Aucun appel API nécessaire.
         } elseif ($adminUser === '') {
-            logActivity('SmarterMail InvoiceCreation [UpdateInvoice] ABANDON : '
-                . 'aucun administrateur actif trouvé pour exécuter localAPI '
-                . '(facture #' . $invoiceId . ', service #' . $serviceId . ').');
+            logActivity('SmarterMail InvoiceCreation [UpdateInvoice] ABORTED: '
+                . 'no active administrator found to run localAPI '
+                . '(invoice #' . $invoiceId . ', service #' . $serviceId . ').');
         } else {
             $apiRes = localAPI('UpdateInvoice', $update, $adminUser);
             if (($apiRes['result'] ?? '') === 'success') {
                 logActivity(sprintf(
-                    'SmarterMail InvoiceCreation [UpdateInvoice] OK : facture #%d, '
-                        . 'service #%d — ligne disque mise à jour + %d ligne(s) EAS/MAPI ajoutée(s).',
+                    'SmarterMail InvoiceCreation [UpdateInvoice] OK: invoice #%d, '
+                        . 'service #%d — disk line updated + %d EAS/MAPI line(s) added.',
                     $invoiceId, $serviceId, $nbNew
                 ));
 
@@ -1036,7 +1036,7 @@ add_hook('InvoiceCreation', 1, function (array $params) {
                         );
                     } catch (\Throwable $e) {
                         logActivity('SmarterMail InvoiceCreation [mark+rollover] EXCEPTION '
-                            . '(facture #' . $invoiceId . ', service #' . $serviceId . '): '
+                            . '(invoice #' . $invoiceId . ', service #' . $serviceId . '): '
                             . $e->getMessage());
                     }
                 }
@@ -1072,31 +1072,31 @@ add_hook('InvoiceCreation', 1, function (array $params) {
                         );
                         if ($nbSeeded > 0) {
                             logActivity(sprintf(
-                                'SmarterMail InvoiceCreation [P2-seed] service #%d : %d protocole(s) '
-                                    . 'live matérialisé(s) dans proto_usage — désormais couverts par '
-                                    . 'la Phase 1 (DB) + rollover, sans dépendre de l\'API live.',
+                                'SmarterMail InvoiceCreation [P2-seed] service #%d: %d live protocol(s) '
+                                    . 'materialised in proto_usage — now covered by '
+                                    . 'Phase 1 (DB) + rollover, without depending on the live API.',
                                 $serviceId, $nbSeeded
                             ));
                         }
                     } catch (\Throwable $e) {
                         logActivity('SmarterMail InvoiceCreation [P2-seed] EXCEPTION '
-                            . '(facture #' . $invoiceId . ', service #' . $serviceId . '): '
+                            . '(invoice #' . $invoiceId . ', service #' . $serviceId . '): '
                             . $e->getMessage());
                     }
                 }
             } else {
-                logActivity('SmarterMail InvoiceCreation [UpdateInvoice] ÉCHEC '
-                    . '(facture #' . $invoiceId . ', service #' . $serviceId . ') : '
+                logActivity('SmarterMail InvoiceCreation [UpdateInvoice] FAILED '
+                    . '(invoice #' . $invoiceId . ', service #' . $serviceId . '): '
                     . ($apiRes['message'] ?? json_encode($apiRes))
-                    . ' — AUCUN marquage proto_usage effectué (suppléments non perdus, '
-                    . 'à reprendre au prochain cycle). ⚠ Vérification admin recommandée.');
+                    . ' — NO proto_usage marking done (add-ons not lost, '
+                    . 'to be picked up on the next cycle). ⚠ Admin check recommended.');
             }
         }
 
       } catch (\Throwable $e) {
             // Catch global : toute exception non couverte est loguée sans crasher le cron
-            logActivity('SmarterMail InvoiceCreation [ERREUR INATTENDUE] service #'
-                . (isset($serviceId) ? $serviceId : '?') . ' : ' . $e->getMessage()
+            logActivity('SmarterMail InvoiceCreation [UNEXPECTED ERROR] service #'
+                . (isset($serviceId) ? $serviceId : '?') . ': ' . $e->getMessage()
                 . ' — ' . $e->getFile() . ':' . $e->getLine());
       }
     } // fin foreach $items
@@ -1132,14 +1132,14 @@ add_hook('InvoiceCancelled', 1, function (array $vars) {
             ]);
         if ($n > 0) {
             logActivity(sprintf(
-                'SmarterMail [InvoiceCancelled] Facture #%d annulée : %d ligne(s) EAS/MAPI '
-                . 'remise(s) en facturable — reprise sur la prochaine facture du service.',
+                'SmarterMail [InvoiceCancelled] Invoice #%d cancelled: %d EAS/MAPI line(s) '
+                . 'made billable again — to be picked up on the service\'s next invoice.',
                 $invoiceId, $n
             ));
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [InvoiceCancelled] EXCEPTION (facture #' . $invoiceId
-            . ') : ' . $e->getMessage());
+        logActivity('SmarterMail [InvoiceCancelled] EXCEPTION (invoice #' . $invoiceId
+            . '): ' . $e->getMessage());
     }
 });
 
@@ -1214,9 +1214,9 @@ add_hook('DailyCronJob', 1, function (array $params) {
     try {
         $smActivation = _sm_activationHeartbeat();
         if (!$smActivation['ok'] && !$smActivation['skipped']) {
-            logActivity('SmarterMail DailyCronJob [activation] Heartbeat de licence échoué : '
-                . ($smActivation['error'] ?? 'raison inconnue')
-                . ' — le module continue de fonctionner normalement (aucune mise à jour vérifiée).');
+            logActivity('SmarterMail DailyCronJob [activation] Licence heartbeat failed: '
+                . ($smActivation['error'] ?? 'unknown reason')
+                . ' — the module keeps working normally (no update check done).');
         }
     } catch (\Throwable $e) {
         logActivity('SmarterMail DailyCronJob [activation] EXCEPTION: ' . $e->getMessage());
@@ -1245,7 +1245,7 @@ add_hook('DailyCronJob', 1, function (array $params) {
             $result = _sm_cleanProtoUsage(0); // 0 = tous les services
             if ($result['deleted'] > 0) {
                 logActivity(sprintf(
-                    'SmarterMail DailyCronJob [cleanProtoUsage] %d enregistrement(s) supprimé(s) pour %d service(s) inactif(s).',
+                    'SmarterMail DailyCronJob [cleanProtoUsage] %d record(s) deleted for %d inactive service(s).',
                     $result['deleted'],
                     $result['services']
                 ));
@@ -1262,8 +1262,8 @@ add_hook('DailyCronJob', 1, function (array $params) {
             $purgedProto = _sm_purgeBilledProtoUsage(90);
             if ($purgedProto > 0) {
                 logActivity(sprintf(
-                    'SmarterMail DailyCronJob [purgeBilledProtoUsage] %d ligne(s) proto_usage '
-                    . 'facturée(s) et ancienne(s) purgée(s).',
+                    'SmarterMail DailyCronJob [purgeBilledProtoUsage] %d old billed proto_usage '
+                    . 'line(s) purged.',
                     $purgedProto
                 ));
             }
@@ -1302,7 +1302,7 @@ add_hook('DailyCronJob', 1, function (array $params) {
             }
             if ($totalPurged > 0) {
                 logActivity(sprintf(
-                    'SmarterMail DailyCronJob [cleanDnsCache:inactive] %d entrée(s) purgée(s) pour %d domaine(s) inactif(s).',
+                    'SmarterMail DailyCronJob [cleanDnsCache:inactive] %d entry(ies) purged for %d inactive domain(s).',
                     $totalPurged,
                     $domainsTouched
                 ));
@@ -1323,7 +1323,7 @@ add_hook('DailyCronJob', 1, function (array $params) {
             $purged = _sm_cleanDnsCacheStale(7 * 86400); // 7 jours
             if ($purged > 0) {
                 logActivity(sprintf(
-                    'SmarterMail DailyCronJob [cleanDnsCache:stale] %d entrée(s) DNS périmée(s) supprimée(s).',
+                    'SmarterMail DailyCronJob [cleanDnsCache:stale] %d stale DNS entry(ies) deleted.',
                     $purged
                 ));
             }
@@ -1398,8 +1398,8 @@ add_hook('ClientAreaPrimarySidebar', 1, function ($primarySidebar): void {
             ->exists();
     } catch (\Throwable $e) {
         // Erreur DB non bloquante — on laisse le menu intact par sécurité
-        logActivity('SmarterMail [hook-sidebar-changepw] Erreur DB service #'
-            . $serviceId . ' : ' . $e->getMessage());
+        logActivity('SmarterMail [hook-sidebar-changepw] DB error for service #'
+            . $serviceId . ': ' . $e->getMessage());
         return;
     }
 
@@ -1461,7 +1461,7 @@ function _sm_loadDarkModeCss(): string
         $cache = (string) file_get_contents($path);
     } else {
         $cache = '';
-        logActivity('SmarterMail [dark-mode] Fichier introuvable : ' . __DIR__ . '/templates/_sm_dark_mode.css');
+        logActivity('SmarterMail [dark-mode] File not found: ' . __DIR__ . '/templates/_sm_dark_mode.css');
     }
     return $cache;
 }
@@ -1480,7 +1480,7 @@ function _sm_loadSharedCss(): string
         $cache = (string) file_get_contents($path);
     } else {
         $cache = '';
-        logActivity('SmarterMail [css] Fichier partagé introuvable : ' . __DIR__ . '/templates/_sm_styles.css');
+        logActivity('SmarterMail [css] Shared file not found: ' . __DIR__ . '/templates/_sm_styles.css');
     }
     return $cache;
 }
@@ -1502,7 +1502,7 @@ function _sm_loadCommonJs(): string
         $cache = (string) file_get_contents($path);
     } else {
         $cache = '';
-        logActivity('SmarterMail [js] Fichier partagé introuvable : ' . __DIR__ . '/templates/_sm_common.js');
+        logActivity('SmarterMail [js] Shared file not found: ' . __DIR__ . '/templates/_sm_common.js');
     }
     return $cache;
 }

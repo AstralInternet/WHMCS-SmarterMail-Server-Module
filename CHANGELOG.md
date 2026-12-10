@@ -10,6 +10,42 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [1.30.0] - non publiée
+
+### Modifié — l'administration est en anglais
+
+Tout ce que voit un **administrateur** est désormais en anglais international (orthographe
+britannique, comme `lang/english.php` et la documentation anglaise). L'**espace client ne
+change pas** : français ou anglais selon la langue du client (`lang/` et `templates/` intacts),
+factures comprises.
+
+- **Addon** renommé **« SmarterMail — Plans »** ; onglets *Plans*, *Global settings*,
+  *Product settings (legacy)*, *Licence* ; badge, messages, fenêtre de mise à jour
+  (*Cancel* / *Update*).
+- **Module serveur** : nom « SmarterMail (Email Hosting) » ; les 24 réglages du produit
+  (libellés identiques à `documentation/en/configuration.md`) — clés, types, valeurs par défaut
+  et options des listes **inchangés**, aucun produit existant n'est touché.
+- `_sm_lang()` : en contexte **admin** (`ADMINAREA`) ou **cron** (CLI), toujours l'anglais.
+  Avant, Create / Suspend / Terminate / ChangePackage / TestConnection répondaient dans la
+  langue du client du service.
+- **Journal d'activité** : tous les messages du module (≈ 160) en anglais.
+- Erreurs techniques de l'API (« HTTP error », « cURL network error »…) et noms des
+  **métriques d'usage** WHMCS en anglais : ce sont des chaînes uniques, vues aussi côté client.
+- Erreurs internes du client de licence en anglais (`empty key`, `not activated`,
+  `invalid version`) ; comparaisons mises à jour.
+
+### Modifié — mise à jour en un clic
+
+- **Une seule** copie de la version précédente est conservée (au lieu de 3), pour ne pas
+  encombrer le disque.
+- La fenêtre présente la sauvegarde de la base comme une **précaution** : la mise à jour ne
+  remplace que des fichiers et ne modifie pas la base de données.
+
+### Documentation
+
+- fr/en : nom de l'addon, libellés et messages de l'onglet Licence ; la doc française cite les
+  réglages du produit par leur libellé anglais, tel qu'affiché dans WHMCS.
+
 ## [1.29.1] - 2026-12-10
 
 Aucun changement de code : seule `MODVersion` change. Version publiée pour éprouver **en

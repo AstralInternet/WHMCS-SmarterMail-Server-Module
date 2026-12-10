@@ -111,7 +111,7 @@ class SmarterMailMetricsProvider implements ProviderInterface
         if ($this->saToken === null) {
             $this->saToken = $this->api()->loginSysAdminFromParams($this->params);
             if (!$this->saToken) {
-                logActivity('SmarterMail MetricProvider [saToken] FAIL : SA login échoué.'
+                logActivity('SmarterMail MetricProvider [saToken] FAIL: SA login failed.'
                     . ' host=' . ($this->params['serverhostname'] ?? '?')
                     . ' user=' . ($this->params['serverusername'] ?? '?'));
             }
@@ -139,33 +139,33 @@ class SmarterMailMetricsProvider implements ProviderInterface
         return [
             new Metric(
                 'disk_gb',
-                'Espace disque',
+                'Disk space',
                 MetricInterface::TYPE_SNAPSHOT,
                 new GigaBytes()
             ),
             new Metric(
                 'email_accounts',
-                'Adresses courriel',
+                'Email addresses',
                 MetricInterface::TYPE_SNAPSHOT,
-                new Accounts('Boîtes')
+                new Accounts('Mailboxes')
             ),
             new Metric(
                 'aliases',
-                'Alias',
+                'Aliases',
                 MetricInterface::TYPE_SNAPSHOT,
-                new Accounts('Alias')
+                new Accounts('Aliases')
             ),
             new Metric(
                 'eas_accounts',
                 'ActiveSync (EAS)',
                 MetricInterface::TYPE_SNAPSHOT,
-                new Accounts('Comptes')
+                new Accounts('Accounts')
             ),
             new Metric(
                 'mapi_accounts',
                 'MAPI/Exchange',
                 MetricInterface::TYPE_SNAPSHOT,
-                new Accounts('Comptes')
+                new Accounts('Accounts')
             ),
         ];
     }
@@ -234,7 +234,7 @@ class SmarterMailMetricsProvider implements ProviderInterface
         // ── Étape 1 : SA Token ────────────────────────────────────────────
         $saToken = $this->saToken();
         if (!$saToken) {
-            logActivity('SmarterMail MetricProvider [tenantUsage] FAIL étape 1 : SA login échoué.'
+            logActivity('SmarterMail MetricProvider [tenantUsage] FAIL step 1: SA login failed.'
                 . ' tenant=' . $tenant
                 . ' server=' . ($this->params['serverhostname'] ?? '?'));
             return $this->emptyMetrics();
@@ -260,7 +260,7 @@ class SmarterMailMetricsProvider implements ProviderInterface
 
             if ($row) {
                 $domain = $row->domain;
-                $this->logDebug('SmarterMail MetricProvider [tenantUsage] étape 2 OK (par domain) : '
+                $this->logDebug('SmarterMail MetricProvider [tenantUsage] step 2 OK (by domain): '
                     . 'tenant=' . $tenant . ' domain=' . $domain . ' serverid=' . $serverId);
             }
 
@@ -274,20 +274,20 @@ class SmarterMailMetricsProvider implements ProviderInterface
 
                 if ($row) {
                     $domain = $row->domain;
-                    $this->logDebug('SmarterMail MetricProvider [tenantUsage] étape 2 OK (fallback par username) : '
+                    $this->logDebug('SmarterMail MetricProvider [tenantUsage] step 2 OK (fallback by username): '
                         . 'tenant=' . $tenant . ' domain=' . $domain . ' serverid=' . $serverId);
                 }
             }
 
         } catch (\Exception $e) {
-            logActivity('SmarterMail MetricProvider [tenantUsage] FAIL étape 2 : '
-                . 'erreur DB — ' . $e->getMessage());
+            logActivity('SmarterMail MetricProvider [tenantUsage] FAIL step 2: '
+                . 'DB error — ' . $e->getMessage());
             return $this->emptyMetrics();
         }
 
         if (!$domain) {
-            logActivity('SmarterMail MetricProvider [tenantUsage] FAIL étape 2 : '
-                . 'aucun domaine trouvé pour tenant=' . $tenant
+            logActivity('SmarterMail MetricProvider [tenantUsage] FAIL step 2: '
+                . 'no domain found for tenant=' . $tenant
                 . ' serverid=' . $serverId);
             return $this->emptyMetrics();
         }
@@ -341,8 +341,8 @@ class SmarterMailMetricsProvider implements ProviderInterface
             $daToken = $api->loginDomainAdmin($saToken, $domain);
 
             if (!$daToken) {
-                logActivity('SmarterMail MetricProvider [collectStats] FAIL étape 3 : '
-                    . 'DA impersonification échouée pour domain=' . $domain);
+                logActivity('SmarterMail MetricProvider [collectStats] FAIL step 3: '
+                    . 'DA impersonation failed for domain=' . $domain);
                 // (P0.3) NE PAS émettre de métriques à 0 : renvoyer null pour que
                 // usage() OMETTE ce tenant → WHMCS conserve sa dernière valeur connue.
                 // Écrire disk_gb=0 sur une panne d'API faisait facturer 1 tranche à
@@ -357,9 +357,9 @@ class SmarterMailMetricsProvider implements ProviderInterface
                 // getDomainData retourne [] sur TOUTE erreur (timeout, 4xx…). Un
                 // domaine réellement vide renvoie un objet non vide, pas [] : on
                 // traite donc [] comme un échec et on n'écrase pas la métrique (P0.3).
-                logActivity('SmarterMail MetricProvider [collectStats] FAIL étape 4 : '
-                    . 'getDomainData vide pour domain=' . $domain
-                    . ' (API injoignable ?) — tenant omis, dernière valeur conservée.');
+                logActivity('SmarterMail MetricProvider [collectStats] FAIL step 4: '
+                    . 'getDomainData empty for domain=' . $domain
+                    . ' (API unreachable?) — tenant skipped, last value kept.');
                 return null;
             }
 
@@ -369,7 +369,7 @@ class SmarterMailMetricsProvider implements ProviderInterface
             $aliasCount = (int) ($domainData['aliasCount'] ?? 0);
 
             // (P0.4) Log de SUCCÈS conditionné au mode debug — voir logDebug().
-            $this->logDebug('SmarterMail MetricProvider [collectStats] étape 4 OK : '
+            $this->logDebug('SmarterMail MetricProvider [collectStats] step 4 OK: '
                 . 'domain=' . $domain
                 . ' sizeMb=' . $sizeMb
                 . ' diskGB=' . $diskGB
@@ -384,13 +384,13 @@ class SmarterMailMetricsProvider implements ProviderInterface
             $mapiMailboxes = $api->getMapiMailboxes($daToken);
             $mapiCount     = count($mapiMailboxes);
 
-            $this->logDebug('SmarterMail MetricProvider [collectStats] étape 5+6 OK : '
+            $this->logDebug('SmarterMail MetricProvider [collectStats] step 5+6 OK: '
                 . 'domain=' . $domain
                 . ' EAS=' . $easCount
                 . ' MAPI=' . $mapiCount);
 
         } catch (\Exception $e) {
-            logActivity('SmarterMail MetricProvider [collectStats] EXCEPTION : '
+            logActivity('SmarterMail MetricProvider [collectStats] EXCEPTION: '
                 . 'domain=' . $domain . ' — ' . $e->getMessage());
             // (P0.3) Échec dur → ne pas écrire de métriques (garder la dernière valeur).
             return null;

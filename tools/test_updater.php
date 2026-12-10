@@ -90,7 +90,7 @@ class FakeActivation extends SmarterMailActivation
         $this->calls[] = ['method' => $method, 'path' => $path, 'body' => $body, 'token' => $token];
 
         return array_shift($this->queue)
-            ?? ['ok' => false, 'code' => 0, 'data' => null, 'error' => 'réseau : file vide'];
+            ?? ['ok' => false, 'code' => 0, 'data' => null, 'error' => 'network: empty queue'];
     }
 
     public function paths(): array
@@ -133,7 +133,7 @@ class TestUpdater extends SmarterMailUpdater
         if ($this->failOnWrite > 0 && $this->writes === $this->failOnWrite) {
             // Écriture À MOITIÉ faite, puis panne : le pire cas.
             @file_put_contents($dest, substr($data, 0, 3));
-            throw new \RuntimeException('disque plein (simulé)');
+            throw new \RuntimeException('disk full (simulated)');
         }
         parent::writeFile($dest, $data);
     }
@@ -381,12 +381,12 @@ $cases = [
             'code' => 'update_not_covered', 'message' => 'x',
             'meta' => ['support_expires_at' => '2026-11-30']]], 'error' => 'update_not_covered']],
         'code'   => 'grant',
-        'msg'    => 'Renouvelez',
+        'msg'    => 'Renew',
     ],
     'serveur d\'activation injoignable au grant' => [
         'queue'  => [beat('1.29.0', '1.29.0')],   // le grant tombe sur « file vide » = réseau
         'code'   => 'grant',
-        'msg'    => 'injoignable',
+        'msg'    => 'unreachable',
     ],
     'grant sans URL HTTPS' => [
         'queue'  => [beat('1.29.0', '1.29.0'), ['ok' => true, 'code' => 200,
@@ -395,7 +395,7 @@ $cases = [
     ],
     'CDN : 403 (IP du grant)' => [
         'setup'  => function (TestUpdater $u) {
-            $u->downloadError = new SmarterMailUpdateException('download', 'Téléchargement impossible : HTTP 403');
+            $u->downloadError = new SmarterMailUpdateException('download', 'Download failed: HTTP 403');
         },
         'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
         'code'   => 'download',
@@ -408,7 +408,7 @@ $cases = [
         'zip'    => newEntries() + ['modules/servers/smartermail/../../../evil.php' => '<?php // pwn'],
         'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
         'code'   => 'archive',
-        'msg'    => 'chemin interdit',
+        'msg'    => 'forbidden path',
     ],
     'archive : MODVersion ≠ version demandée' => [
         'zip'    => array_merge(newEntries(), [MAIN => mainSource('1.28.9')]),
@@ -466,7 +466,7 @@ foreach ([1, 3, 6] as $n) {
     $before = snapshot($root);
     $r = $u->run('1.29.0');
     ok("panne à l'écriture n°$n → échec « install »", $r['ok'] === false && $r['code'] === 'install');
-    ok("panne n°$n → message : fichiers restaurés",   str_contains($r['message'], 'restaurés'));
+    ok("panne n°$n → message : fichiers restaurés",   str_contains($r['message'], 'restored'));
     ok("panne n°$n → racine IDENTIQUE à l'octet près", snapshot($root) === $before);
     ok("panne n°$n → copie conservée malgré tout",    count(backups($work)) === 1);
     ok("panne n°$n → aucune trace « dernière MAJ »",  _sm_updaterLast() === null);
@@ -546,9 +546,9 @@ ok('isInstallable : addon accepté',               SmarterMailUpdater::isInstall
 // ════════════════════════════════════════════════════════════════════════════
 echo "\n=== 7. Messages du download-grant ===\n";
 
-ok('401 → réactiver la clé',                      str_contains(SmarterMailUpdater::grantMessage(['ok' => false, 'error' => 'HTTP 401', 'code' => 401], '1.29.0'), 'Réactivez'));
-ok('unknown_version → recharger',                 str_contains(SmarterMailUpdater::grantMessage(['ok' => false, 'error' => 'unknown_version', 'code' => 422], '1.29.0'), 'Rechargez'));
-ok('forbidden → fournisseur',                     str_contains(SmarterMailUpdater::grantMessage(['ok' => false, 'error' => 'forbidden', 'code' => 403], '1.29.0'), 'fournisseur'));
+ok('401 → réactiver la clé',                      str_contains(SmarterMailUpdater::grantMessage(['ok' => false, 'error' => 'HTTP 401', 'code' => 401], '1.29.0'), 'Reactivate'));
+ok('unknown_version → recharger',                 str_contains(SmarterMailUpdater::grantMessage(['ok' => false, 'error' => 'unknown_version', 'code' => 422], '1.29.0'), 'Reload'));
+ok('forbidden → fournisseur',                     str_contains(SmarterMailUpdater::grantMessage(['ok' => false, 'error' => 'forbidden', 'code' => 403], '1.29.0'), 'provider'));
 ok('code inconnu → message générique, code cité', str_contains(SmarterMailUpdater::grantMessage(['ok' => false, 'error' => 'zzz', 'code' => 418], '1.29.0'), 'zzz'));
 ok('artifactName : suffixe -php81 fixe',          SmarterMailActivation::artifactName('1.30.0') === 'smartermail-1.30.0-php81.zip');
 

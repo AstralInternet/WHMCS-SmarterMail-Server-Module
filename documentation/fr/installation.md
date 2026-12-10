@@ -31,26 +31,28 @@ Déballez l'archive **à la racine de votre WHMCS**. Les chemins qu'elle contien
 ```
 modules/servers/smartermail/          le module d'approvisionnement
 modules/addons/smartermail_billing/   le gestionnaire de forfaits (et l'onglet Licence)
-documentation/                        cette documentation
+README.md                             lien vers cette documentation
 ```
 
-Puis activez le module complémentaire : **Configuration → System Settings → Addon Modules** → activez **« SmarterMail — Forfaits »**, et cochez les rôles d'administrateur qui doivent y accéder.
+Puis activez le module complémentaire : **Configuration → System Settings → Addon Modules** → activez **« SmarterMail — Plans »**, et cochez les rôles d'administrateur qui doivent y accéder.
 
 > **L'addon n'est pas optionnel.** C'est lui qui porte l'onglet **Licence** où se saisit votre clé. Sans lui, le module fonctionne mais ne peut pas être activé, donc ne recevra jamais de mise à jour.
 
 Aucune modification de base de données n'est requise : les tables du module sont créées automatiquement à la première utilisation.
 
+> **L'administration du module est en anglais** (addon, réglages du produit, messages et journal d'activité). L'espace client, lui, s'affiche en français ou en anglais selon la langue du client.
+
 ## 4. Activer votre licence
 
-Ouvrez **Addons → SmarterMail — Forfaits → onglet Licence**, collez votre clé `SMWM-…` et cliquez **Activer**.
+Ouvrez **Addons → SmarterMail — Plans → onglet Licence**, collez votre clé `SMWM-…` et cliquez **Activate**.
 
-Le badge en haut de page doit passer à **« Actif · MAJ jusqu'au … »**.
+Le badge en haut de page doit passer à **« Active · updates until … »**.
 
 | Message | Ce qu'il signifie |
 |---|---|
-| **Clé inconnue** | erreur de saisie — préférez un copier-coller au clavier |
-| **Cette clé est encore liée à un autre serveur** | une clé n'est active que sur **une installation à la fois**. Utilisez « Réinitialiser le lien serveur » dans votre espace client, puis réessayez |
-| **Clé suspendue / révoquée** | contactez votre fournisseur |
+| **Unknown key** | erreur de saisie — préférez un copier-coller au clavier |
+| **This key is still bound to another server** | une clé n'est active que sur **une installation à la fois**. Utilisez « Réinitialiser le lien serveur » dans votre espace client, puis réessayez |
+| **This key is suspended / has been revoked** | contactez votre fournisseur |
 
 Tant que le module n'est pas activé, **il fonctionne normalement** : l'activation ne conditionne que l'accès aux mises à jour.
 
@@ -80,7 +82,7 @@ Dans **Configuration → System Settings → Products/Services**, créez ou modi
 2. **Module Settings** — les options qui définissent votre offre (tarifs, politique de mot de passe, protocoles que les clients peuvent activer, valeurs DNS…). **Chaque option et son implication sont documentées dans [Configuration du produit](configuration.md).**
 3. **Onglet Pricing** — réglez le prix récurrent au **prix par tranche de Go** (voir ci-dessous).
 
-> Le prix mensuel que vous réglez n'est **pas** un prix fixe — il est multiplié par le nombre de tranches d'usage disque consommées par le client. Exemple : un prix de `6,00 $` avec *GB par tranche de facturation* `= 10` facture un client utilisant 21 Go à `3 × 6,00 $ = 18,00 $`. Voir [Modèle de facturation](billing.md).
+> Le prix mensuel que vous réglez n'est **pas** un prix fixe — il est multiplié par le nombre de tranches d'usage disque consommées par le client. Exemple : un prix de `6,00 $` avec *GB per billing tranche* `= 10` facture un client utilisant 21 Go à `3 × 6,00 $ = 18,00 $`. Voir [Modèle de facturation](billing.md).
 
 ## 7. Planifier le cron d'usage
 
@@ -102,16 +104,16 @@ Si *Create* échoue, les causes les plus courantes sont : mauvais identifiants s
 
 ## 9. Mettre à jour le module
 
-Le badge de l'onglet **Licence** vous prévient : **« MAJ 1.29.0 disponible »**.
+Le badge de l'onglet **Licence** vous prévient : **« Update 1.29.0 available »**.
 
 ### En un clic, depuis WHMCS (à partir de la version 1.29.0)
 
-1. **Faites une sauvegarde de la base de données de WHMCS.**
-2. Ouvrez **Addons → SmarterMail — Forfaits → onglet Licence** et cliquez **Mettre à jour**.
-3. Dans la fenêtre qui s'ouvre, cochez **« J'ai sauvegardé la base de données de WHMCS »**, puis **Mettre à jour**.
+1. Par précaution, **faites une sauvegarde de la base de données de WHMCS**. La mise à jour ne modifie pas la base : elle ne remplace que les fichiers du module.
+2. Ouvrez **Addons → SmarterMail — Plans → onglet Licence** et cliquez **Update**.
+3. Dans la fenêtre qui s'ouvre, cochez **« I have backed up the WHMCS database. »**, puis **Update**.
 4. À la fin, la page se recharge et confirme la version installée.
 
-Le module télécharge l'archive, la contrôle **avant** de toucher à quoi que ce soit, garde une copie des fichiers actuels, puis remplace les fichiers. À la moindre erreur, les fichiers d'origine sont restaurés : le module n'est jamais laissé à moitié mis à jour. La copie de la version précédente est indiquée dans l'onglet Licence (les trois dernières sont conservées, dans le dossier temporaire du serveur).
+Le module télécharge l'archive, la contrôle **avant** de toucher à quoi que ce soit, garde une copie des fichiers actuels, puis remplace les fichiers. À la moindre erreur, les fichiers d'origine sont restaurés : le module n'est jamais laissé à moitié mis à jour. La copie de la version précédente est indiquée dans l'onglet Licence (seule la plus récente est conservée, dans le dossier temporaire du serveur, pour ne pas encombrer le disque).
 
 Pour que le bouton fonctionne, PHP doit pouvoir **écrire** dans `modules/servers/smartermail/` et `modules/addons/smartermail_billing/`, et disposer des extensions `zip` et `curl`. Sinon, la fenêtre l'indique et rien n'est modifié : utilisez la méthode manuelle.
 
@@ -127,4 +129,4 @@ C'est la seule méthode pour passer d'une version 1.28.x à la 1.29.0, première
 
 Dans les deux cas, vos réglages, forfaits et services ne sont pas touchés — seuls les fichiers du module sont remplacés.
 
-> Si le badge indique **« Hors support »**, une version plus récente existe mais votre fenêtre de mises à jour est échue. Renouvelez pour y accéder. Votre installation actuelle, elle, continue de fonctionner sans limitation.
+> Si le badge indique **« Out of support »**, une version plus récente existe mais votre fenêtre de mises à jour est échue. Renouvelez pour y accéder. Votre installation actuelle, elle, continue de fonctionner sans limitation.

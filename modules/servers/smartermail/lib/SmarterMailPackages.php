@@ -188,7 +188,7 @@ function _sm_ensurePackagesTable(): void
             });
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] création table mod_sm_packages échouée : ' . $e->getMessage());
+        logActivity('SmarterMail [packages] mod_sm_packages table creation failed: ' . $e->getMessage());
     }
 }
 
@@ -212,7 +212,7 @@ function _sm_ensureSettingsTable(): void
             });
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] création table mod_sm_settings échouée : ' . $e->getMessage());
+        logActivity('SmarterMail [packages] mod_sm_settings table creation failed: ' . $e->getMessage());
     }
 }
 
@@ -270,7 +270,7 @@ function _sm_setGlobalSetting(string $key, $value): bool
         );
         return true;
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] écriture réglage global "' . $key . '" échouée : ' . $e->getMessage());
+        logActivity('SmarterMail [packages] writing global setting "' . $key . '" failed: ' . $e->getMessage());
         return false;
     }
 }
@@ -467,7 +467,7 @@ function _sm_getPackage(int $id): ?array
             '_package_id'            => $id,
         ];
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] lecture forfait #' . $id . ' échouée : ' . $e->getMessage());
+        logActivity('SmarterMail [packages] reading plan #' . $id . ' failed: ' . $e->getMessage());
         return $cache[$id] = null;
     }
 }
@@ -515,15 +515,15 @@ function _sm_resolvePackage(array $co, array $ctx = []): array
                 $resolved = $pkg;
             } else {
                 // Forfait référencé mais absent/supprimé → repli legacy (journalisé 1×).
-                logActivity('SmarterMail [packages] forfait #' . $pkgId
-                    . ' référencé mais introuvable → repli sur la config héritée.');
+                logActivity('SmarterMail [packages] plan #' . $pkgId
+                    . ' is referenced but not found → falling back to the legacy configuration.');
             }
         }
         if ($resolved === null) {
             $resolved = _sm_legacyConfigToPackage($co, $ctx);
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] resolve EXCEPTION → repli : ' . $e->getMessage());
+        logActivity('SmarterMail [packages] resolve EXCEPTION → fallback: ' . $e->getMessage());
         try {
             $resolved = _sm_legacyConfigToPackage($co, $ctx);
         } catch (\Throwable $e2) {
@@ -585,7 +585,7 @@ function _sm_packageFromServiceRow(object $row): array
 
 /**
  * Choix pour le dropdown configoption24 :
- *   ['' => '(Hérité — options ci-dessus)', '<id>' => '#<id> — <nom>', …]
+ *   ['' => '(Legacy — options above)', '<id>' => '#<id> — <nom>', …]
  *
  * Tableau associatif (clé = id STABLE) → survit au renommage d'un forfait, et
  * insensible aux virgules dans les noms. _sm_parsePackageId() récupère l'id que
@@ -596,7 +596,7 @@ function _sm_packageFromServiceRow(object $row): array
  */
 function _sm_configOptionPackageChoices(): array
 {
-    $choices = ['' => '(Hérité — options ci-dessus)'];
+    $choices = ['' => '(Legacy — options above)'];
     try {
         _sm_ensurePackagesTable();
         $rows = Capsule::table('mod_sm_packages')
@@ -714,7 +714,7 @@ function _sm_savePackage(?int $id, array $data): int
         $row['updated_at'] = $now;
         return (int) Capsule::table('mod_sm_packages')->insertGetId($row);
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] enregistrement forfait échoué : ' . $e->getMessage());
+        logActivity('SmarterMail [packages] saving plan failed: ' . $e->getMessage());
         return 0;
     }
 }
@@ -739,7 +739,7 @@ function _sm_deletePackage(int $id): bool
         ]);
         return true;
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [packages] suppression forfait #' . $id . ' échouée : ' . $e->getMessage());
+        logActivity('SmarterMail [packages] deleting plan #' . $id . ' failed: ' . $e->getMessage());
         return false;
     }
 }

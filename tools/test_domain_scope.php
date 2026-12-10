@@ -137,9 +137,9 @@ ok('AUCUN secret en clair',          !str_contains($dump, 'secret.payload')
                                   && !str_contains($dump, 'MotDePasseEnClair')
                                   && !str_contains($dump, 'rt-abcdef')
                                   && !str_contains($dump, 'ak-123'));
-ok('accessToken masqué mais signalé', str_contains((string) $diag['accessToken'], 'présent'));
-ok('password masqué',                 str_contains((string) $diag['password'], 'présent'));
-ok('apiKey masquée (motif « key »)',  str_contains((string) $diag['apiKey'], 'présent'));
+ok('accessToken masqué mais signalé', str_contains((string) $diag['accessToken'], 'present'));
+ok('password masqué',                 str_contains((string) $diag['password'], 'present'));
+ok('apiKey masquée (motif « key »)',  str_contains((string) $diag['apiKey'], 'present'));
 ok('LE champ décisif est conservé',   $diag['requiresPasswordChange'] === true);
 ok('drapeaux de rôle conservés',      $diag['isDomainAdmin'] === true && $diag['isSysAdmin'] === false);
 ok('champ non scalaire résumé',       $diag['nested'] === '(array)');

@@ -24,10 +24,10 @@
  *
  *  ── CE QUE CE FICHIER NE FAIT PAS ──────────────────────────────────────────
  *
- *  • Il ne touche PAS à la base de données. Les tables du module se mettent à
- *    niveau d'elles-mêmes au chargement suivant (`_sm_ensure*Table()`), avec
- *    le nouveau code. D'où la sauvegarde de la base exigée par la fenêtre de
- *    confirmation : c'est le seul état que la copie des fichiers ne couvre pas.
+ *  • Il ne touche PAS à la base de données : il ne remplace que des fichiers.
+ *    La sauvegarde de la base demandée par la fenêtre de confirmation est une
+ *    simple PRÉCAUTION (décision du propriétaire, 2026-12-10) — c'est le seul
+ *    état que la copie des fichiers ne couvre pas.
  *  • Il ne supprime AUCUN fichier : un fichier retiré d'une version reste en
  *    place, inerte. Supprimer dans une arborescence WHMCS sur la foi d'une
  *    liste téléchargée serait un risque sans bénéfice.
@@ -96,8 +96,13 @@ class SmarterMailUpdater
 
     public const DOWNLOAD_TIMEOUT = 180;
 
-    /** Copies de l'installation conservées (les plus récentes). */
-    public const KEEP_BACKUPS = 3;
+    /**
+     * Copies de l'installation conservées : UNE seule, celle de la version
+     * qu'on vient de remplacer (décision du propriétaire, 2026-12-10 — ne pas
+     * encombrer le disque). La copie précédente est supprimée APRÈS que la
+     * nouvelle a été écrite avec succès : il y en a toujours au moins une.
+     */
+    public const KEEP_BACKUPS = 1;
 
     /** Réglage global (mod_sm_settings) : trace de la dernière mise à jour. */
     public const LAST_KEY = 'update_last';
@@ -136,10 +141,10 @@ class SmarterMailUpdater
     public static function missingRequirement(): ?string
     {
         if (!class_exists('ZipArchive')) {
-            return 'l\'extension PHP « zip » est absente';
+            return 'the PHP "zip" extension is missing';
         }
         if (!function_exists('curl_init')) {
-            return 'l\'extension PHP « curl » est absente';
+            return 'the PHP "curl" extension is missing';
         }
 
         return null;
@@ -187,8 +192,8 @@ class SmarterMailUpdater
             $missing = self::missingRequirement();
             if ($missing !== null) {
                 throw new SmarterMailUpdateException('requirements',
-                    'Mise à jour automatique impossible : ' . $missing . '. Installez-la, ou mettez à jour '
-                    . 'à la main depuis votre espace client.');
+                    'Automatic update not possible: ' . $missing . '. Install it, or update '
+                    . 'manually from your client area.');
             }
 
             // Le travail ne doit pas être coupé à mi-écriture parce que l'admin
@@ -212,8 +217,8 @@ class SmarterMailUpdater
 
             if ($grant['sha256'] !== null && !hash_equals($grant['sha256'], (string) hash_file('sha256', $zipPath))) {
                 throw new SmarterMailUpdateException('checksum',
-                    'L\'archive téléchargée ne correspond pas à l\'empreinte publiée : elle a été '
-                    . 'altérée ou tronquée en route. Rien n\'a été modifié ; réessayez.');
+                    'The downloaded archive does not match the published checksum: it was '
+                    . 'altered or truncated in transit. Nothing was changed; try again.');
             }
 
             $files = $this->readArchive($zipPath, $target);
@@ -231,11 +236,11 @@ class SmarterMailUpdater
             if ($now !== $target) {
                 $failed = $this->rollback($written);
                 throw new SmarterMailUpdateException('verify',
-                    'Après écriture, la version lue sur le disque est ' . ($now ?? 'illisible')
-                    . ' au lieu de ' . $target . '. '
+                    'After writing, the version read from disk is ' . ($now ?? 'unreadable')
+                    . ' instead of ' . $target . '. '
                     . ($failed === []
-                        ? 'Les fichiers d\'origine ont été restaurés.'
-                        : 'Restauration incomplète — restaurez depuis la copie : ' . $backup));
+                        ? 'The original files have been restored.'
+                        : 'Incomplete restore — restore from the backup: ' . $backup));
             }
 
             $this->record($from, $target, $backup, count($written));
@@ -243,22 +248,22 @@ class SmarterMailUpdater
             return array_merge($result, [
                 'ok'              => true,
                 'code'            => 'updated',
-                'message'         => 'Module mis à jour : ' . $from . ' → ' . $target . '.',
+                'message'         => 'Module updated: ' . $from . ' → ' . $target . '.',
                 'files'           => count($written),
                 'opcache_refused' => $this->opcacheRefused,
             ]);
         } catch (SmarterMailUpdateException $e) {
-            $this->log('SmarterMail : mise à jour ' . $from . ' → ' . ($result['to'] ?? '?')
-                . ' refusée (' . $e->reason . ') : ' . $e->getMessage());
+            $this->log('SmarterMail: update ' . $from . ' → ' . ($result['to'] ?? '?')
+                . ' refused (' . $e->reason . '): ' . $e->getMessage());
 
             return array_merge($result, ['code' => $e->reason, 'message' => $e->getMessage()]);
         } catch (\Throwable $e) {
-            $this->log('SmarterMail : mise à jour — erreur inattendue : ' . $e->getMessage()
+            $this->log('SmarterMail: update — unexpected error: ' . $e->getMessage()
                 . ' @ ' . $e->getFile() . ':' . $e->getLine());
 
             return array_merge($result, [
                 'code'    => 'internal',
-                'message' => 'Erreur inattendue pendant la mise à jour : ' . $e->getMessage(),
+                'message' => 'Unexpected error during the update: ' . $e->getMessage(),
             ]);
         } finally {
             if ($runDir !== null) {
@@ -291,15 +296,15 @@ class SmarterMailUpdater
                 break;
             case 'not_activated':
                 throw new SmarterMailUpdateException('license',
-                    'Le module n\'est pas activé. Saisissez votre clé dans cet onglet pour recevoir les mises à jour.');
+                    'The module is not activated. Enter your key on this tab to receive updates.');
             case 'revoked':
                 throw new SmarterMailUpdateException('license',
-                    'Cette clé a été activée sur un autre serveur : cette installation ne reçoit plus de mises à jour. '
-                    . 'Réactivez la clé dans cet onglet si elle doit servir ici.');
+                    'This key has been activated on another server: this installation no longer receives updates. '
+                    . 'Reactivate the key on this tab if it should be used here.');
             default:
                 throw new SmarterMailUpdateException('unknown',
-                    'Impossible de vérifier la licence : le serveur d\'activation n\'a pas répondu. '
-                    . 'Réessayez dans quelques minutes.');
+                    'Unable to verify the licence: the activation server did not respond. '
+                    . 'Try again in a few minutes.');
         }
 
         switch ($st['update']) {
@@ -307,29 +312,29 @@ class SmarterMailUpdater
                 break;
             case 'up_to_date':
                 throw new SmarterMailUpdateException('up_to_date',
-                    'Le module est déjà à jour (version ' . $st['installed'] . ').');
+                    'The module is already up to date (version ' . $st['installed'] . ').');
             case 'update_blocked':
                 throw new SmarterMailUpdateException('not_covered',
-                    'La version ' . $st['latest'] . ' est parue après la fin de votre fenêtre de mises à jour'
+                    'Version ' . $st['latest'] . ' was released after the end of your update window'
                     . ($st['support_expires_at'] ? ' (' . $st['support_expires_at'] . ')' : '')
-                    . '. Renouvelez pour y accéder.');
+                    . '. Renew to get it.');
             default:
                 throw new SmarterMailUpdateException('unknown',
-                    'Impossible de confirmer qu\'une mise à jour est disponible : le serveur d\'activation '
-                    . 'n\'a pas répondu. Réessayez dans quelques minutes.');
+                    'Unable to confirm that an update is available: the activation server '
+                    . 'did not respond. Try again in a few minutes.');
         }
 
         $target = (string) $st['target'];
 
         if ($expectedVersion !== '' && $expectedVersion !== $target) {
             throw new SmarterMailUpdateException('target_changed',
-                'La version proposée est maintenant la ' . $target . ' (vous aviez confirmé la '
-                . $expectedVersion . '). Rechargez la page pour confirmer cette version.');
+                'The version offered is now ' . $target . ' (you had confirmed '
+                . $expectedVersion . '). Reload the page to confirm this version.');
         }
 
         if (!version_compare($target, $from, '>')) {
             throw new SmarterMailUpdateException('up_to_date',
-                'La version installée (' . $from . ') n\'est pas plus ancienne que la ' . $target . '.');
+                'The installed version (' . $from . ') is not older than ' . $target . '.');
         }
 
         return $target;
@@ -344,7 +349,7 @@ class SmarterMailUpdater
     {
         $fh = @fopen($dest, 'wb');
         if ($fh === false) {
-            throw new SmarterMailUpdateException('io', 'Impossible d\'écrire l\'archive dans ' . $dest . '.');
+            throw new SmarterMailUpdateException('io', 'Unable to write the archive to ' . $dest . '.');
         }
 
         $ch = curl_init($url);
@@ -371,17 +376,17 @@ class SmarterMailUpdater
         fclose($fh);
 
         if ($ok === false) {
-            throw new SmarterMailUpdateException('download', 'Téléchargement interrompu : ' . $err . '. Rien n\'a été modifié.');
+            throw new SmarterMailUpdateException('download', 'Download interrupted: ' . $err . '. Nothing was changed.');
         }
         if ($code !== 200) {
             $why = match ($code) {
-                403 => 'le serveur de fichiers refuse l\'autorisation (HTTP 403). Elle est liée à l\'adresse IP '
-                     . 'qui l\'a demandée et expire en deux minutes : si ce serveur sort sur Internet par plusieurs '
-                     . 'adresses IP, la mise à jour automatique ne peut pas aboutir — mettez à jour à la main.',
-                404 => 'l\'archive est introuvable sur le serveur de fichiers (HTTP 404). Contactez votre fournisseur.',
-                default => 'réponse HTTP ' . $code . ' du serveur de fichiers.',
+                403 => 'the file server rejected the authorisation (HTTP 403). It is bound to the IP address '
+                     . 'that requested it and expires after two minutes: if this server reaches the Internet through several '
+                     . 'IP addresses, the automatic update cannot succeed — update manually.',
+                404 => 'the archive was not found on the file server (HTTP 404). Contact your provider.',
+                default => 'HTTP ' . $code . ' response from the file server.',
             };
-            throw new SmarterMailUpdateException('download', 'Téléchargement impossible : ' . $why . ' Rien n\'a été modifié.');
+            throw new SmarterMailUpdateException('download', 'Download failed: ' . $why . ' Nothing was changed.');
         }
     }
 
@@ -397,14 +402,14 @@ class SmarterMailUpdater
         $rc = $zip->open($zipPath);
         if ($rc !== true) {
             throw new SmarterMailUpdateException('archive',
-                'L\'archive téléchargée est illisible (code ZipArchive ' . var_export($rc, true) . '). Rien n\'a été modifié.');
+                'The downloaded archive is unreadable (ZipArchive code ' . var_export($rc, true) . '). Nothing was changed.');
         }
 
         $files = [];
         try {
             $n = $zip->numFiles;
             if ($n <= 0 || $n > self::MAX_ENTRIES) {
-                throw new SmarterMailUpdateException('archive', 'Archive refusée : ' . $n . ' entrées.');
+                throw new SmarterMailUpdateException('archive', 'Archive rejected: ' . $n . ' entries.');
             }
 
             $total = 0;
@@ -416,7 +421,7 @@ class SmarterMailUpdater
                 // vient pas de notre chaîne de construction.
                 if (!self::isSafeEntryName($name)) {
                     throw new SmarterMailUpdateException('archive',
-                        'Archive refusée : chemin interdit « ' . $name . ' ». Rien n\'a été modifié.');
+                        'Archive rejected: forbidden path "' . $name . '". Nothing was changed.');
                 }
                 if (substr($name, -1) === '/' || !self::isInstallable($name)) {
                     continue; // dossier, README.md, …
@@ -424,13 +429,13 @@ class SmarterMailUpdater
 
                 $total += (int) $stat['size'];
                 if ($total > self::MAX_EXTRACTED_BYTES) {
-                    throw new SmarterMailUpdateException('archive', 'Archive refusée : contenu décompressé trop volumineux.');
+                    throw new SmarterMailUpdateException('archive', 'Archive rejected: uncompressed content too large.');
                 }
 
                 $data = $zip->getFromIndex($i);
                 if (!is_string($data) || strlen($data) !== (int) $stat['size']) {
                     throw new SmarterMailUpdateException('archive',
-                        'Archive endommagée : « ' . $name . ' » est illisible. Rien n\'a été modifié.');
+                        'Damaged archive: "' . $name . '" is unreadable. Nothing was changed.');
                 }
                 $files[$name] = $data;
             }
@@ -441,14 +446,14 @@ class SmarterMailUpdater
         $missing = array_diff(self::ENTRY_POINTS, array_keys($files));
         if ($missing !== []) {
             throw new SmarterMailUpdateException('archive',
-                'Archive incomplète, il manque : ' . implode(', ', $missing) . '. Rien n\'a été modifié.');
+                'Incomplete archive, missing: ' . implode(', ', $missing) . '. Nothing was changed.');
         }
 
         $v = SmarterMailActivation::versionFromString($files[self::MAIN_ENTRY]);
         if ($v !== $target) {
             throw new SmarterMailUpdateException('archive',
-                'L\'archive contient la version ' . ($v ?? 'inconnue') . ' au lieu de la ' . $target
-                . '. Rien n\'a été modifié.');
+                'The archive contains version ' . ($v ?? 'unknown') . ' instead of ' . $target
+                . '. Nothing was changed.');
         }
 
         return $files;
@@ -501,7 +506,7 @@ class SmarterMailUpdater
         foreach (array_keys($files) as $rel) {
             $dest = $this->root . '/' . $rel;
             if (is_dir($dest)) {
-                $denied[] = $rel . ' (un dossier porte ce nom)';
+                $denied[] = $rel . ' (a folder has this name)';
                 continue;
             }
             if (file_exists($dest)) {
@@ -523,10 +528,10 @@ class SmarterMailUpdater
         if ($denied !== []) {
             $who = self::phpUser();
             throw new SmarterMailUpdateException('permissions',
-                'PHP' . ($who !== null ? ' (utilisateur « ' . $who . ' »)' : '') . ' ne peut pas écrire '
-                . count($denied) . ' fichier(s) du module, dont : ' . implode(', ', array_slice($denied, 0, 4))
-                . '. Donnez-lui les droits d\'écriture sur modules/servers/smartermail et '
-                . 'modules/addons/smartermail_billing, ou mettez à jour à la main. Rien n\'a été modifié.');
+                'PHP' . ($who !== null ? ' (user "' . $who . '")' : '') . ' cannot write '
+                . count($denied) . ' module file(s), including: ' . implode(', ', array_slice($denied, 0, 4))
+                . '. Give it write permission on modules/servers/smartermail and '
+                . 'modules/addons/smartermail_billing, or update manually. Nothing was changed.');
         }
     }
 
@@ -541,13 +546,13 @@ class SmarterMailUpdater
     {
         $dir = $this->workBase() . '/backups';
         if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-            throw new SmarterMailUpdateException('backup', 'Impossible de créer le dossier de copie ' . $dir . '. Rien n\'a été modifié.');
+            throw new SmarterMailUpdateException('backup', 'Unable to create the backup folder ' . $dir . '. Nothing was changed.');
         }
 
         $path = $dir . '/smartermail-' . $from . '-' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.zip';
         $zip = new \ZipArchive();
         if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::EXCL) !== true) {
-            throw new SmarterMailUpdateException('backup', 'Impossible de créer la copie ' . $path . '. Rien n\'a été modifié.');
+            throw new SmarterMailUpdateException('backup', 'Unable to create the backup ' . $path . '. Nothing was changed.');
         }
 
         $count = 0;
@@ -568,7 +573,7 @@ class SmarterMailUpdater
                 if (!$zip->addFile($abs, $rel)) {
                     $zip->close();
                     @unlink($path);
-                    throw new SmarterMailUpdateException('backup', 'Copie impossible de ' . $rel . '. Rien n\'a été modifié.');
+                    throw new SmarterMailUpdateException('backup', 'Unable to back up ' . $rel . '. Nothing was changed.');
                 }
                 $count++;
             }
@@ -578,7 +583,7 @@ class SmarterMailUpdater
         if ($count === 0 || !$zip->close() || !is_file($path)) {
             @unlink($path);
             throw new SmarterMailUpdateException('backup',
-                'La copie de l\'installation actuelle a échoué. Rien n\'a été modifié.');
+                'The backup of the current installation failed. Nothing was changed.');
         }
 
         @chmod($path, 0600);
@@ -610,7 +615,7 @@ class SmarterMailUpdater
                 if (is_file($dest)) {
                     $old = @file_get_contents($dest);
                     if ($old === false) {
-                        throw new \RuntimeException('lecture impossible : ' . $rel);
+                        throw new \RuntimeException('cannot read: ' . $rel);
                     }
                     if ($old === $files[$rel]) {
                         continue; // identique : rien à écrire (lang/, templates/ inchangés…)
@@ -623,11 +628,11 @@ class SmarterMailUpdater
         } catch (\Throwable $e) {
             $failed = $this->rollback($journal);
             throw new SmarterMailUpdateException('install',
-                'Échec de l\'écriture (' . $e->getMessage() . '). '
+                'Write failed (' . $e->getMessage() . '). '
                 . ($failed === []
-                    ? 'Les fichiers d\'origine ont été restaurés : le module est inchangé.'
-                    : 'Restauration INCOMPLÈTE (' . implode(', ', array_slice($failed, 0, 4)) . ') — '
-                      . 'restaurez depuis la copie : ' . $backup));
+                    ? 'The original files have been restored: the module is unchanged.'
+                    : 'INCOMPLETE restore (' . implode(', ', array_slice($failed, 0, 4)) . ') — '
+                      . 'restore from the backup: ' . $backup));
         }
 
         $this->invalidate(array_keys($journal));
@@ -677,7 +682,7 @@ class SmarterMailUpdater
     {
         $dir = dirname($dest);
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-            throw new \RuntimeException('dossier impossible à créer : ' . $dir);
+            throw new \RuntimeException('cannot create folder: ' . $dir);
         }
 
         $len = strlen($data);
@@ -696,7 +701,7 @@ class SmarterMailUpdater
         @unlink($tmp);
 
         if (@file_put_contents($dest, $data, LOCK_EX) !== $len) {
-            throw new \RuntimeException('écriture impossible : ' . $dest);
+            throw new \RuntimeException('cannot write: ' . $dest);
         }
     }
 
@@ -738,7 +743,7 @@ class SmarterMailUpdater
     {
         if ($this->workBase !== null) {
             if (!is_dir($this->workBase) && !@mkdir($this->workBase, 0700, true) && !is_dir($this->workBase)) {
-                throw new SmarterMailUpdateException('workdir', 'Dossier de travail impossible à créer : ' . $this->workBase);
+                throw new SmarterMailUpdateException('workdir', 'Unable to create the working folder: ' . $this->workBase);
             }
 
             return $this->workBase;
@@ -758,15 +763,15 @@ class SmarterMailUpdater
         }
 
         throw new SmarterMailUpdateException('workdir',
-            'Aucun dossier temporaire inscriptible (sys_get_temp_dir() = ' . sys_get_temp_dir() . '). '
-            . 'Vérifiez open_basedir et upload_tmp_dir dans la configuration PHP.');
+            'No writable temporary folder (sys_get_temp_dir() = ' . sys_get_temp_dir() . '). '
+            . 'Check open_basedir and upload_tmp_dir in the PHP configuration.');
     }
 
     private function makeRunDir(): string
     {
         $dir = $this->workBase() . '/run-' . bin2hex(random_bytes(6));
         if (!@mkdir($dir, 0700, true)) {
-            throw new SmarterMailUpdateException('workdir', 'Dossier de travail impossible à créer : ' . $dir);
+            throw new SmarterMailUpdateException('workdir', 'Unable to create the working folder: ' . $dir);
         }
 
         return $dir;
@@ -783,13 +788,13 @@ class SmarterMailUpdater
         $path = $this->workBase() . '/update.lock';
         $fh = @fopen($path, 'c');
         if ($fh === false) {
-            throw new SmarterMailUpdateException('workdir', 'Verrou impossible à créer : ' . $path);
+            throw new SmarterMailUpdateException('workdir', 'Unable to create the lock: ' . $path);
         }
         if (!flock($fh, LOCK_EX | LOCK_NB)) {
             fclose($fh);
             throw new SmarterMailUpdateException('busy',
-                'Une mise à jour est déjà en cours (autre onglet ou autre administrateur). '
-                . 'Attendez qu\'elle se termine, puis rechargez la page.');
+                'An update is already in progress (another tab or another administrator). '
+                . 'Wait for it to finish, then reload the page.');
         }
 
         return $fh;
@@ -833,8 +838,8 @@ class SmarterMailUpdater
                 // La mise à jour est faite ; la trace n'est qu'un confort.
             }
         }
-        $this->log('SmarterMail : module mis à jour ' . $from . ' → ' . $to . ' (' . $files
-            . ' fichier(s) ; copie de l\'installation précédente : ' . $backup . ')');
+        $this->log('SmarterMail: module updated ' . $from . ' → ' . $to . ' (' . $files
+            . ' file(s); backup of the previous installation: ' . $backup . ')');
     }
 
     private function log(string $msg): void
@@ -860,26 +865,26 @@ class SmarterMailUpdater
 
         switch (true) {
             case $code === 'update_not_covered':
-                return 'La version ' . $version . ' n\'est pas couverte par votre licence'
-                    . (!empty($meta['support_expires_at']) ? ' (mises à jour jusqu\'au ' . $meta['support_expires_at'] . ')' : '')
-                    . '. Renouvelez pour y accéder.';
+                return 'Version ' . $version . ' is not covered by your licence'
+                    . (!empty($meta['support_expires_at']) ? ' (updates until ' . $meta['support_expires_at'] . ')' : '')
+                    . '. Renew to get it.';
             case $code === 'unknown_version':
-                return 'La version ' . $version . ' n\'est pas publiée sur votre canal de mises à jour. '
-                    . 'Rechargez la page : la version proposée sera recalculée.';
+                return 'Version ' . $version . ' is not published on your update channel. '
+                    . 'Reload the page: the version offered will be recalculated.';
             case ($grant['code'] ?? 0) === 401:
-                return 'Le serveur d\'activation ne reconnaît plus cette installation : la clé a probablement '
-                    . 'été activée sur un autre serveur. Réactivez-la dans cet onglet.';
+                return 'The activation server no longer recognises this installation: the key has probably '
+                    . 'been activated on another server. Reactivate the key on this tab.';
             case $code === 'forbidden':
-                return 'Le serveur d\'activation refuse le téléchargement : aucune licence active pour ce produit '
-                    . 'sur cette installation. Contactez votre fournisseur.';
-            case $code === 'non activé':
-                return 'Le module n\'est pas activé. Saisissez votre clé dans cet onglet.';
-            case ($grant['code'] ?? 0) === 0 && $code !== 'version invalide':
-                return 'Serveur d\'activation injoignable (' . $code . '). Rien n\'a été modifié ; '
-                    . 'réessayez dans quelques minutes.';
+                return 'The activation server refused the download: no active licence for this product '
+                    . 'on this installation. Contact your provider.';
+            case $code === 'not activated':
+                return 'The module is not activated. Enter your key on this tab.';
+            case ($grant['code'] ?? 0) === 0 && $code !== 'invalid version':
+                return 'Activation server unreachable (' . $code . '). Nothing was changed; '
+                    . 'try again in a few minutes.';
             default:
-                return 'Téléchargement refusé par le serveur d\'activation (' . ($code !== '' ? $code : 'raison inconnue')
-                    . '). Rien n\'a été modifié. Contactez votre fournisseur si cela persiste.';
+                return 'Download refused by the activation server (' . ($code !== '' ? $code : 'unknown reason')
+                    . '). Nothing was changed. Contact your provider if this persists.';
         }
     }
 
@@ -917,7 +922,7 @@ function _sm_updaterRun(string $expectedVersion): array
         return (new SmarterMailUpdater())->run($expectedVersion);
     } catch (\Throwable $e) {
         return [
-            'ok' => false, 'code' => 'internal', 'message' => 'Erreur inattendue : ' . $e->getMessage(),
+            'ok' => false, 'code' => 'internal', 'message' => 'Unexpected error: ' . $e->getMessage(),
             'from' => '', 'to' => null, 'backup' => null, 'files' => 0, 'opcache_refused' => false,
         ];
     }

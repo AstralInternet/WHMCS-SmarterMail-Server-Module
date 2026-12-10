@@ -40,10 +40,10 @@ require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailUpdater.php';
 function smartermail_billing_config()
 {
     return [
-        'name'        => 'SmarterMail — Forfaits',
-        'description' => 'Crée et gère les forfaits SmarterMail (protocoles, mot de passe, DNS, '
-            . 'disque & facturation) dans une interface moderne, plus les réglages globaux '
-            . 'et les réglages de facturation par produit (hérité).',
+        'name'        => 'SmarterMail — Plans',
+        'description' => 'Creates and manages SmarterMail plans (protocols, password, DNS, '
+            . 'disk & billing) in a modern interface, plus the global settings '
+            . 'and the per-product billing settings (legacy).',
         'version'     => '2.2',
         'author'      => 'Astral Internet',
         'fields'      => [],
@@ -59,9 +59,9 @@ function smartermail_billing_activate()
         _sm_ensureProductSettingsTable();
         _sm_ensurePackagesTable();
         _sm_ensureSettingsTable();
-        return ['status' => 'success', 'description' => 'Module activé — tables prêtes (forfaits, réglages globaux, réglages produits).'];
+        return ['status' => 'success', 'description' => 'Module activated — tables ready (plans, global settings, product settings).'];
     } catch (\Throwable $e) {
-        return ['status' => 'error', 'description' => 'Erreur d\'activation : ' . $e->getMessage()];
+        return ['status' => 'error', 'description' => 'Activation error: ' . $e->getMessage()];
     }
 }
 
@@ -70,7 +70,7 @@ function smartermail_billing_activate()
  */
 function smartermail_billing_deactivate()
 {
-    return ['status' => 'success', 'description' => 'Module désactivé — les données (forfaits, réglages) sont conservées.'];
+    return ['status' => 'success', 'description' => 'Module deactivated — the data (plans, settings) is kept.'];
 }
 
 
@@ -217,7 +217,7 @@ function smxUpdStep(s){
   smxUpdEl('smx-upd-go').hidden=(s!=='confirm');
   var c=smxUpdEl('smx-upd-cancel');
   c.hidden=(s==='busy'||s==='done');
-  c.textContent=(s==='error')?'Fermer':'Annuler';
+  c.textContent=(s==='error')?'Close':'Cancel';
 }
 function smxUpdOpen(){
   var m=smxUpdEl('smx-upd');if(!m)return;
@@ -257,13 +257,13 @@ function smxUpdRun(){
           +(j.opcache_refused?'&opc=1':''));
       },1200);
     }else{
-      smxUpdFail(j&&j.message?j.message:'Réponse inattendue de WHMCS (session expirée ?). '
-        +'La mise à jour a pu être interrompue : rechargez la page pour vérifier la version installée.');
+      smxUpdFail(j&&j.message?j.message:'Unexpected response from WHMCS (session expired?). '
+        +'The update may have been interrupted: reload the page to check the installed version.');
     }
   })
   .catch(function(){
     end();
-    smxUpdFail('La connexion avec WHMCS a été interrompue. Rechargez la page pour vérifier la version installée.');
+    smxUpdFail('The connection to WHMCS was interrupted. Reload the page to check the installed version.');
   });
 }
 document.addEventListener('keydown',function(e){if(e.key==='Escape')smxUpdClose();});
@@ -332,17 +332,17 @@ function _sm_billing_alert(string $type, string $msg): string
  */
 function _sm_billing_licenseBadge(array $st): array
 {
-    $until = $st['support_expires_at'] ? ' · MAJ jusqu\'au ' . $st['support_expires_at'] : '';
+    $until = $st['support_expires_at'] ? ' · updates until ' . $st['support_expires_at'] : '';
 
     if ($st['license'] === 'not_activated') {
-        return ['Non activé', 'warn',
-            'Le module fonctionne normalement. Activez-le pour recevoir les mises à jour.'];
+        return ['Not activated', 'warn',
+            'The module works normally. Activate it to receive updates.'];
     }
 
     if ($st['license'] === 'revoked') {
-        return ['Licence réutilisée ailleurs', 'warn',
-            'Cette clé a été activée sur un autre serveur. Le module continue de fonctionner, '
-            . 'mais ne reçoit plus de mises à jour.'];
+        return ['Licence used elsewhere', 'warn',
+            'This key has been activated on another server. The module keeps working, '
+            . 'but no longer receives updates.'];
     }
 
     // LISTE BLANCHE, pas une cascade : tout ce qui n'est pas explicitement
@@ -351,34 +351,34 @@ function _sm_billing_licenseBadge(array $st): array
     // « Actif » — un client cesserait de renouveler en toute bonne foi.
     // Défaut attrapé par tools/test_activation_ui.php avant mise en ligne.
     if ($st['license'] !== 'active') {
-        return ['Statut inconnu', 'mute',
-            'Serveur d\'activation injoignable depuis plus de '
-            . SmarterMailActivation::OFFLINE_GRACE_DAYS . ' jours, ou statut illisible. '
-            . 'Aucun impact sur le fonctionnement du module.'];
+        return ['Status unknown', 'mute',
+            'Activation server unreachable for more than '
+            . SmarterMailActivation::OFFLINE_GRACE_DAYS . ' days, or status unreadable. '
+            . 'No impact on how the module works.'];
     }
 
     if ($st['update'] === 'update_blocked') {
-        return ['Hors support' . $until, 'warn',
-            'La version ' . $st['latest'] . ' existe mais sort de votre fenêtre de mises à jour. '
-            . 'Renouvelez pour y accéder. Le module continue de fonctionner sans limitation.'];
+        return ['Out of support' . $until, 'warn',
+            'Version ' . $st['latest'] . ' exists but falls outside your update window. '
+            . 'Renew to get it. The module keeps working without limitation.'];
     }
 
     if ($st['update'] === 'not_checked') {
-        return ['Actif' . $until, 'ok',
-            'Version ' . $st['installed'] . '. La recherche de mises à jour n\'a pas encore eu '
-            . 'lieu — elle se fait une fois par jour avec le cron de WHMCS.'];
+        return ['Active' . $until, 'ok',
+            'Version ' . $st['installed'] . '. The update check has not run yet '
+            . '— it runs once a day with the WHMCS cron.'];
     }
 
     if ($st['update'] === 'update_available') {
-        return ['MAJ ' . $st['target'] . ' disponible', 'ok',
-            'Vous utilisez la version ' . $st['installed'] . '. La ' . $st['target']
-            . ' est couverte par votre licence' . ($st['support_expires_at']
-                ? ' (jusqu\'au ' . $st['support_expires_at'] . ')' : '') . '. '
-            . 'Installez-la depuis l\'onglet Licence.'];
+        return ['Update ' . $st['target'] . ' available', 'ok',
+            'You are using version ' . $st['installed'] . '. Version ' . $st['target']
+            . ' is covered by your licence' . ($st['support_expires_at']
+                ? ' (until ' . $st['support_expires_at'] . ')' : '') . '. '
+            . 'Install it from the Licence tab.'];
     }
 
-    return ['Actif' . $until, 'ok',
-        'Version ' . $st['installed'] . ' — à jour.'];
+    return ['Active' . $until, 'ok',
+        'Version ' . $st['installed'] . ' — up to date.'];
 }
 
 /** En-tête de page (logo + titre + badge de licence) + barre d'onglets de vue. */
@@ -386,9 +386,9 @@ function _sm_billing_header(string $active): string
 {
     $base = 'addonmodules.php?module=smartermail_billing';
     $tabs = [
-        'packages' => 'Forfaits',
-        'global'   => 'Réglages globaux',
-        'products' => 'Réglages produits <span class="smx-sub">(hérité)</span>',
+        'packages' => 'Plans',
+        'global'   => 'Global settings',
+        'products' => 'Product settings <span class="smx-sub">(legacy)</span>',
         'license'  => 'Licence',
     ];
 
@@ -407,7 +407,7 @@ function _sm_billing_header(string $active): string
 
     $h  = '<div class="smx-head">'
         . '<div class="smx-logo"><i class="fas fa-envelope"></i></div>'
-        . '<div><div class="smx-eyebrow">SmarterMail</div><div class="smx-title">Forfaits</div></div>'
+        . '<div><div class="smx-eyebrow">SmarterMail</div><div class="smx-title">Plans</div></div>'
         . '<div class="smx-head-right">' . $badge . '</div>'
         . '</div>';
     $h .= '<div class="smx-tabs">';
@@ -444,12 +444,12 @@ function _sm_billing_licenseForm(string $csrf): string
     $h = '<div class="smx-card">'
         . '<div class="smx-card-head">'
         . '<span class="smx-chip">Licence</span>'
-        . '<div class="smx-title" style="font-size:18px;margin-top:10px;">État de la licence</div>'
+        . '<div class="smx-title" style="font-size:18px;margin-top:10px;">Licence status</div>'
         . '<p class="smx-lead" style="margin:8px 0 0;">'
-        . 'Une licence active donne accès aux <strong>mises à jour</strong>. '
-        . 'Le module s\'exécute sans limite de durée : une licence échue ou absente '
-        . 'ne restreint <strong>aucune</strong> fonctionnalité et n\'affecte ni vos forfaits, '
-        . 'ni votre facturation.'
+        . 'An active licence gives access to <strong>updates</strong>. '
+        . 'The module runs with no time limit: an expired or missing licence '
+        . 'restricts <strong>no</strong> feature and affects neither your plans '
+        . 'nor your billing.'
         . '</p>'
         . '</div>'
         . '<div class="smx-card-body">';
@@ -458,44 +458,44 @@ function _sm_billing_licenseForm(string $csrf): string
         . _sm_billing_h($label) . '</span></p>';
 
     $h .= '<dl class="smx-kv">';
-    $h .= '<dt>Version installée</dt><dd>' . _sm_billing_h($st['installed']) . '</dd>';
+    $h .= '<dt>Installed version</dt><dd>' . _sm_billing_h($st['installed']) . '</dd>';
 
     if ($st['key_masked'] !== null) {
-        $h .= '<dt>Clé</dt><dd class="smx-key">' . _sm_billing_h($st['key_masked']) . '</dd>';
+        $h .= '<dt>Key</dt><dd class="smx-key">' . _sm_billing_h($st['key_masked']) . '</dd>';
     }
     if ($st['support_expires_at'] !== null) {
-        $h .= '<dt>Mises à jour jusqu\'au</dt><dd>' . _sm_billing_h($st['support_expires_at']) . '</dd>';
+        $h .= '<dt>Updates until</dt><dd>' . _sm_billing_h($st['support_expires_at']) . '</dd>';
     }
 
     // On nomme toujours la version concernée : « une mise à jour est
     // disponible » sans numéro n'aide ni à décider, ni à renouveler.
     $updateText = match ($st['update']) {
-        'up_to_date'       => 'À jour — aucune version plus récente n\'est disponible.',
+        'up_to_date'       => 'Up to date — no newer version is available.',
         // Activé mais jamais interrogé : ne RIEN affirmer. La vérification a
         // lieu une fois par jour avec le cron de WHMCS.
-        'not_checked'      => 'Pas encore vérifié — la recherche de mises à jour a lieu une fois par jour.',
-        'update_available' => 'La version <strong>' . _sm_billing_h((string) $st['target'])
-                              . '</strong> est disponible et couverte par votre licence.',
-        'update_blocked'   => 'La version <strong>' . _sm_billing_h((string) $st['latest'])
-                              . '</strong> existe, mais elle est parue après la fin de votre '
-                              . 'fenêtre de mises à jour. <strong>Renouvelez</strong> pour y accéder.',
-        default            => 'Indéterminé — statut de licence inconnu.',
+        'not_checked'      => 'Not checked yet — the update check runs once a day.',
+        'update_available' => 'Version <strong>' . _sm_billing_h((string) $st['target'])
+                              . '</strong> is available and covered by your licence.',
+        'update_blocked'   => 'Version <strong>' . _sm_billing_h((string) $st['latest'])
+                              . '</strong> exists, but it was released after the end of your '
+                              . 'update window. <strong>Renew</strong> to get it.',
+        default            => 'Undetermined — licence status unknown.',
     };
-    $h .= '<dt>Mises à jour</dt><dd style="font-weight:400;">' . $updateText . '</dd>';
+    $h .= '<dt>Updates</dt><dd style="font-weight:400;">' . $updateText . '</dd>';
 
     // Trace de la dernière mise à jour faite d'ici, et où retrouver la copie
     // de la version précédente — le premier réflexe si la nouvelle déplaît.
     $last = _sm_updaterLast();
     if ($last !== null) {
-        $h .= '<dt>Dernière mise à jour</dt><dd style="font-weight:400;">'
+        $h .= '<dt>Last update</dt><dd style="font-weight:400;">'
             . _sm_billing_h($last['from']) . ' → <strong>' . _sm_billing_h($last['to']) . '</strong>'
-            . ($last['at'] > 0 ? ', le ' . _sm_billing_h(date('Y-m-d H:i', $last['at'])) : '');
+            . ($last['at'] > 0 ? ', on ' . _sm_billing_h(date('Y-m-d H:i', $last['at'])) : '');
         if ($last['backup'] !== '') {
             $h .= is_file($last['backup'])
-                ? '<p class="smx-hint">Copie des fichiers de la version précédente : <code>'
+                ? '<p class="smx-hint">Copy of the previous version\'s files: <code>'
                     . _sm_billing_h($last['backup']) . '</code></p>'
-                : '<p class="smx-hint">La copie de la version précédente n\'existe plus '
-                    . '(dossier temporaire du serveur nettoyé).</p>';
+                : '<p class="smx-hint">The copy of the previous version no longer exists '
+                    . '(the server\'s temporary directory was cleaned up).</p>';
         }
         $h .= '</dd>';
     }
@@ -509,15 +509,15 @@ function _sm_billing_licenseForm(string $csrf): string
         $missing = SmarterMailUpdater::missingRequirement();
         if ($missing !== null) {
             $h .= '<div style="margin-top:18px;">' . _sm_billing_alert('info',
-                'Mise à jour automatique indisponible : ' . $missing . ' sur ce serveur. '
-                . 'Téléchargez la version ' . $st['target'] . ' depuis votre espace client et '
-                . 'déballez-la à la racine de WHMCS.') . '</div>';
+                'Automatic update unavailable: ' . $missing . ' on this server. '
+                . 'Download version ' . $st['target'] . ' from your client area and '
+                . 'extract it into the WHMCS root directory.') . '</div>';
         } else {
             $h .= '<div class="smx-upd-cta">'
-                . '<div class="smx-upd-cta-txt"><strong>Version ' . _sm_billing_h($st['target']) . ' disponible</strong>'
-                . 'Installation directe depuis WHMCS — téléchargement, contrôle et remplacement des fichiers.</div>'
+                . '<div class="smx-upd-cta-txt"><strong>Version ' . _sm_billing_h($st['target']) . ' available</strong>'
+                . 'Direct installation from WHMCS — download, verification and file replacement.</div>'
                 . '<button type="button" class="smx-btn smx-btn-primary" onclick="smxUpdOpen()">'
-                . '<i class="fas fa-download"></i> Mettre à jour</button>'
+                . '<i class="fas fa-download"></i> Update</button>'
                 . '</div>';
             // Rendue HORS de la carte (overflow:hidden), en fin de vue.
             $modal = _sm_billing_updateModal($csrf, (string) $st['installed'], (string) $st['target']);
@@ -527,14 +527,14 @@ function _sm_billing_licenseForm(string $csrf): string
     if ($st['stale'] && $st['license'] !== 'not_activated') {
         $h .= '<div style="margin-top:18px;">' . _sm_billing_alert(
             'info',
-            'Le serveur d\'activation est injoignable depuis plus de '
-            . SmarterMailActivation::OFFLINE_GRACE_DAYS . ' jours, le statut affiché n\'est donc '
-            . 'plus à jour. Le module fonctionne normalement ; la vérification reprendra d\'elle-même.'
+            'The activation server has been unreachable for more than '
+            . SmarterMailActivation::OFFLINE_GRACE_DAYS . ' days, so the status shown is no longer '
+            . 'current. The module works normally; the check will resume on its own.'
         ) . '</div>';
     }
 
     if ($st['last_error'] !== null) {
-        $h .= '<p class="smx-hint" style="margin-top:14px;">Dernier incident technique : '
+        $h .= '<p class="smx-hint" style="margin-top:14px;">Last technical issue: '
             . _sm_billing_h($st['last_error']) . '</p>';
     }
 
@@ -546,11 +546,11 @@ function _sm_billing_licenseForm(string $csrf): string
     $h .= '<div class="smx-card">'
         . '<div class="smx-card-head">'
         . '<div class="smx-title" style="font-size:18px;">'
-        . ($isActivated ? 'Remplacer la clé' : 'Activer le module') . '</div>'
+        . ($isActivated ? 'Replace the key' : 'Activate the module') . '</div>'
         . '<p class="smx-lead" style="margin:8px 0 0;">'
         . ($isActivated
-            ? 'Saisissez une autre clé pour relier cette installation à une nouvelle licence.'
-            : 'Saisissez la clé reçue à l\'achat. Elle relie cette installation à votre licence.')
+            ? 'Enter another key to link this installation to a new licence.'
+            : 'Enter the key you received with your purchase. It links this installation to your licence.')
         . '</p>'
         . '</div>'
         . '<div class="smx-card-body">'
@@ -558,13 +558,13 @@ function _sm_billing_licenseForm(string $csrf): string
         . '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">'
         . '<input type="hidden" name="action" value="activatelicense">'
         . '<div class="smx-fg">'
-        . '<label class="smx-lbl" for="smx-lickey">Clé d\'activation</label>'
+        . '<label class="smx-lbl" for="smx-lickey">Activation key</label>'
         . '<input class="smx-name smx-key" id="smx-lickey" name="license_key" type="text"'
         . ' placeholder="SMWM-XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false">'
-        . '<p class="smx-hint">La casse et les espaces n\'importent pas.</p>'
+        . '<p class="smx-hint">Case and spaces do not matter.</p>'
         . '</div>'
         . '<button type="submit" class="smx-btn smx-btn-primary">'
-        . '<i class="fas fa-key"></i> ' . ($isActivated ? 'Remplacer la clé' : 'Activer')
+        . '<i class="fas fa-key"></i> ' . ($isActivated ? 'Replace the key' : 'Activate')
         . '</button>'
         . '</form>'
         . '</div></div>';
@@ -576,9 +576,9 @@ function _sm_billing_licenseForm(string $csrf): string
  * Fenêtre de confirmation de la mise à jour (maison : aucune dépendance au
  * Bootstrap de WHMCS, dont la version change d'une version de WHMCS à l'autre).
  *
- * La sauvegarde de la BASE est exigée par une case à cocher : la copie
- * automatique ne couvre que les FICHIERS du module, alors que la nouvelle
- * version peut faire évoluer ses tables dès son premier chargement.
+ * La sauvegarde de la BASE est demandée par PRÉCAUTION seulement (décision du
+ * propriétaire, 2026-12-10) : la mise à jour ne remplace que des fichiers et
+ * n'écrit jamais en base. La case à cocher reste obligatoire.
  */
 function _sm_billing_updateModal(string $csrf, string $installed, string $target): string
 {
@@ -593,35 +593,34 @@ function _sm_billing_updateModal(string $csrf, string $installed, string $target
         . '<div class="smx-modal-box">'
         . '<div class="smx-modal-head">'
         . '<div class="smx-modal-icon"><i class="fas fa-download"></i></div>'
-        . '<div><div class="smx-modal-title" id="smx-upd-title">Mettre à jour vers la version '
+        . '<div><div class="smx-modal-title" id="smx-upd-title">Update to version '
         . _sm_billing_h($target) . '</div>'
-        . '<div class="smx-modal-sub">Version installée : ' . _sm_billing_h($installed) . '</div></div>'
+        . '<div class="smx-modal-sub">Installed version: ' . _sm_billing_h($installed) . '</div></div>'
         . '</div>'
         . '<div class="smx-modal-body">'
 
         // ── Étape 1 : confirmation ──
         . '<div data-step="confirm">'
         . '<div class="smx-modal-warn"><i class="fas fa-database"></i><div>'
-        . '<strong>Faites une sauvegarde de votre base de données avant de continuer.</strong>'
-        . '<p>La mise à jour remplace les fichiers du module ; à son premier chargement, la nouvelle '
-        . 'version peut faire évoluer ses tables. Une copie des fichiers actuels est faite '
-        . 'automatiquement — pas de la base de données.</p>'
+        . '<strong>As a precaution, back up your WHMCS database before continuing.</strong>'
+        . '<p>The update only replaces the module\'s files — it does not modify the database. '
+        . 'A copy of the current files is kept automatically.</p>'
         . '</div></div>'
         . '<label class="smx-chk"><input type="checkbox" id="smx-upd-ack"> '
-        . 'J\'ai sauvegardé la base de données de WHMCS.</label>'
+        . 'I have backed up the WHMCS database.</label>'
         . '</div>'
 
         // ── Étape 2 : en cours ──
         . '<div data-step="busy" hidden><div class="smx-modal-state">'
         . '<i class="fas fa-spinner fa-spin" style="color:#2563eb;"></i>'
-        . '<div><strong>Mise à jour en cours…</strong><br>'
-        . 'Téléchargement, contrôle de l\'archive et remplacement des fichiers. Ne fermez pas cette page.</div>'
+        . '<div><strong>Update in progress…</strong><br>'
+        . 'Downloading, checking the archive and replacing the files. Do not close this page.</div>'
         . '</div></div>'
 
         // ── Étape 3 : terminé ──
         . '<div data-step="done" hidden><div class="smx-modal-state">'
         . '<i class="fas fa-check-circle" style="color:#059669;"></i>'
-        . '<div><strong>Mise à jour terminée.</strong><br>Rechargement de la page pour activer la nouvelle version…</div>'
+        . '<div><strong>Update complete.</strong><br>Reloading the page to activate the new version…</div>'
         . '</div></div>'
 
         // ── Échec ──
@@ -629,9 +628,9 @@ function _sm_billing_updateModal(string $csrf, string $installed, string $target
 
         . '</div>'
         . '<div class="smx-modal-foot">'
-        . '<button type="button" class="smx-btn smx-btn-ghost" id="smx-upd-cancel" onclick="smxUpdClose()">Annuler</button>'
+        . '<button type="button" class="smx-btn smx-btn-ghost" id="smx-upd-cancel" onclick="smxUpdClose()">Cancel</button>'
         . '<button type="button" class="smx-btn smx-btn-primary" id="smx-upd-go" onclick="smxUpdRun()" disabled>'
-        . '<i class="fas fa-download"></i> Mettre à jour</button>'
+        . '<i class="fas fa-download"></i> Update</button>'
         . '</div>'
         . '</div></div>';
 }
@@ -660,30 +659,31 @@ function _sm_billing_packagesList(string $csrf): string
         // best-effort
     }
 
-    $h  = '<p class="smx-lead">Créez des forfaits réutilisables. Un produit les référence via l\'option '
-        . '<strong>« Forfait »</strong> de ses réglages de module. Sans forfait sélectionné, le produit '
-        . 'conserve son comportement historique.</p>';
+    $h  = '<p class="smx-lead">Create reusable plans. A product references one through the '
+        . '<strong>"Plan"</strong> option in its module settings. With no plan selected, the product '
+        . 'keeps its original behaviour.</p>';
     $h .= '<p style="margin:0 0 16px;"><a class="smx-btn smx-btn-primary" href="' . $base . '&create=1">'
-        . '<i class="fas fa-plus"></i> Créer un forfait</a></p>';
+        . '<i class="fas fa-plus"></i> Create a plan</a></p>';
 
     $h .= '<div class="smx-card"><div class="smx-card-body">';
     if (empty($packages)) {
         $h .= '<div class="smx-empty"><div style="font-size:34px;color:#cbd5e1;margin-bottom:10px;">'
-            . '<i class="fas fa-box-open"></i></div>Aucun forfait pour l\'instant. Cliquez « Créer un forfait » pour commencer.</div>';
+            . '<i class="fas fa-box-open"></i></div>No plans yet. Click "Create a plan" to get started.</div>';
         return $h . '</div></div>';
     }
 
     $h .= '<table class="smx-table"><thead><tr>'
-        . '<th>#</th><th>Nom</th><th>Type</th><th>Quota</th><th>Boîte max</th><th>Produits liés</th><th></th>'
+        . '<th>#</th><th>Name</th><th>Type</th><th>Quota</th><th>Max mailbox</th><th>Linked products</th><th></th>'
         . '</tr></thead><tbody>';
     foreach ($packages as $p) {
-        $type = (($p->billing_model ?? 'tiers') === 'flat') ? 'Fixe' : 'À l\'usage';
-        $quota = ((int) $p->quota_gb > 0) ? ((int) $p->quota_gb . ' Go') : 'illimité';
-        $mbox  = ((int) $p->max_mailbox_size_gb > 0) ? ((int) $p->max_mailbox_size_gb . ' Go') : 'illimité';
+        $type = (($p->billing_model ?? 'tiers') === 'flat') ? 'Flat' : 'Usage-based';
+        $quota = ((int) $p->quota_gb > 0) ? ((int) $p->quota_gb . ' GB') : 'unlimited';
+        $mbox  = ((int) $p->max_mailbox_size_gb > 0) ? ((int) $p->max_mailbox_size_gb . ' GB') : 'unlimited';
         $used  = (int) ($tally[(int) $p->id] ?? 0);
+        // Sans apostrophe : ce texte finit dans un confirm('…') JS.
         $confirm = $used > 0
-            ? 'Ce forfait est utilisé par ' . $used . ' produit(s), qui retomberont sur leurs options individuelles. Supprimer quand même ?'
-            : 'Supprimer ce forfait ?';
+            ? 'This plan is used by ' . $used . ' product(s), which will fall back to their individual options. Delete anyway?'
+            : 'Delete this plan?';
 
         $h .= '<tr>';
         $h .= '<td style="color:#94a3b8;">' . (int) $p->id . '</td>';
@@ -693,13 +693,13 @@ function _sm_billing_packagesList(string $csrf): string
         $h .= '<td>' . _sm_billing_h($mbox) . '</td>';
         $h .= '<td>' . ($used > 0 ? '<span class="smx-pill">' . $used . '</span>' : '<span class="smx-pill mut">0</span>') . '</td>';
         $h .= '<td style="text-align:right;white-space:nowrap;">';
-        $h .= '<a class="smx-btn smx-btn-ghost sm" href="' . $base . '&edit=' . (int) $p->id . '"><i class="fas fa-edit"></i> Modifier</a> ';
+        $h .= '<a class="smx-btn smx-btn-ghost sm" href="' . $base . '&edit=' . (int) $p->id . '"><i class="fas fa-edit"></i> Edit</a> ';
         $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing" style="display:inline;" '
             . 'onsubmit="return confirm(\'' . _sm_billing_h($confirm) . '\');">';
         $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
         $h .= '<input type="hidden" name="action" value="deletepackage">';
         $h .= '<input type="hidden" name="id" value="' . (int) $p->id . '">';
-        $h .= '<button type="submit" class="smx-btn smx-btn-danger sm" title="Supprimer"><i class="fas fa-trash"></i></button>';
+        $h .= '<button type="submit" class="smx-btn smx-btn-danger sm" title="Delete"><i class="fas fa-trash"></i></button>';
         $h .= '</form></td></tr>';
     }
     return $h . '</tbody></table></div></div>';
@@ -767,19 +767,19 @@ function _sm_billing_packageEditor(?object $row, string $csrf, bool $easMapiAvai
     // ── Section : Protocoles & tarifs ────────────────────────────────────────
     if ($easMapiAvailable) {
         $proto = '<div class="smx-stack" style="margin:14px 0 18px;">'
-            . $chkCard('offer_eas', 'Proposer <strong>ActiveSync (EAS)</strong> aux clients', $ck('offer_eas', 1))
-            . $chkCard('offer_mapi', 'Proposer <strong>MAPI/Exchange</strong> aux clients', $ck('offer_mapi', 1))
+            . $chkCard('offer_eas', 'Offer <strong>ActiveSync (EAS)</strong> to clients', $ck('offer_eas', 1))
+            . $chkCard('offer_mapi', 'Offer <strong>MAPI/Exchange</strong> to clients', $ck('offer_mapi', 1))
             . '</div>';
         $proto .= '<div class="smx-g3">'
-            . '<div>' . $fg('Prix EAS <span class="smx-unit">/ boîte / mois</span>', $money('price_eas', $v('price_eas', '0.00'))) . '</div>'
-            . '<div>' . $fg('Prix MAPI <span class="smx-unit">/ boîte / mois</span>', $money('price_mapi', $v('price_mapi', '0.00'))) . '</div>'
-            . '<div>' . $fg('Combiné EAS+MAPI <span class="smx-unit">/ mois</span>', $money('price_bundle', $v('price_bundle', '0.00')),
-                'Tarif promo si une boîte a EAS ET MAPI. 0 = additionner les deux prix.') . '</div>'
+            . '<div>' . $fg('EAS price <span class="smx-unit">/ mailbox / month</span>', $money('price_eas', $v('price_eas', '0.00'))) . '</div>'
+            . '<div>' . $fg('MAPI price <span class="smx-unit">/ mailbox / month</span>', $money('price_mapi', $v('price_mapi', '0.00'))) . '</div>'
+            . '<div>' . $fg('Combined EAS+MAPI <span class="smx-unit">/ month</span>', $money('price_bundle', $v('price_bundle', '0.00')),
+                'Promo rate when a mailbox has both EAS AND MAPI. 0 = add up both prices.') . '</div>'
             . '</div>';
         $proto .= '<div style="max-width:320px;margin-top:2px;">'
-            . $fg('Seuil de facturation (jours)',
+            . $fg('Billing threshold (days)',
                 '<input type="number" min="0" name="billing_threshold_days" value="' . $v('billing_threshold_days', '0') . '" class="smx-inp">',
-                'Délai avant de facturer un protocole (période d\'essai). 0 = facturer immédiatement (mode live).')
+                'Delay before a protocol is billed (trial period). 0 = bill immediately (live mode).')
             . '</div>';
     } else {
         // EAS/MAPI désactivé globalement : section entièrement masquée, valeurs préservées.
@@ -794,13 +794,13 @@ function _sm_billing_packageEditor(?object $row, string $csrf, bool $easMapiAvai
     // ── Section : Serveur (placée en bas) ────────────────────────────────────
     // Nombre de boîtes / alias déplacés vers « Quota et limitation ».
     $server = '<div style="margin:14px 0 0;">'
-        . $fg('Chemin des domaines',
+        . $fg('Domains path',
             '<input type="text" name="domain_path" value="' . $v('domain_path', 'C:\\SmarterMail\\Domains\\') . '" class="smx-inp">',
-            'Le nom du domaine est ajouté à la fin. Ex. C:\\SmarterMail\\Domains\\')
-        . $fg('IP de sortie (outbound)',
+            'The domain name is appended at the end. E.g. C:\\SmarterMail\\Domains\\')
+        . $fg('Outbound IP',
             '<input type="text" name="outbound_ip" value="' . $v('outbound_ip', 'default') . '" class="smx-inp">',
-            '« default » = IP par défaut du serveur (sinon IP dédiée).')
-        . '<div style="margin-top:2px;">' . $chkCard('delete_on_terminate', 'Supprimer le compte SmarterMail à la résiliation', $ck('delete_on_terminate', 1), true) . '</div>'
+            '"default" = the server\'s default IP (otherwise a dedicated IP).')
+        . '<div style="margin-top:2px;">' . $chkCard('delete_on_terminate', 'Delete the SmarterMail account on termination', $ck('delete_on_terminate', 1), true) . '</div>'
         . '</div>';
 
     // (Section « Mot de passe » déplacée vers les Réglages globaux : politique UNIQUE
@@ -808,18 +808,18 @@ function _sm_billing_packageEditor(?object $row, string $csrf, bool $easMapiAvai
 
     // ── Section : DNS ────────────────────────────────────────────────────────
     $dns = '<div style="margin:14px 0 0;">'
-        . $fg('Mécanisme SPF primaire',
+        . $fg('Primary SPF mechanism',
             '<input type="text" name="spf_primary" value="' . $v('spf_primary') . '" placeholder="include:mail.example.com" class="smx-inp">')
-        . $fg('Mécanismes SPF secondaires',
+        . $fg('Secondary SPF mechanisms',
             '<input type="text" name="spf_secondary" value="' . $v('spf_secondary') . '" placeholder="include:…, ip4:…" class="smx-inp">',
-            'Acceptés en plus du primaire (validation). Séparés par des virgules.')
+            'Accepted in addition to the primary one (validation). Comma-separated.')
         . '<div class="smx-g2">'
-        . '<div>' . $fg('Hôte Autodiscover', '<input type="text" name="autodiscover_host" value="' . $v('autodiscover_host') . '" class="smx-inp">', 'Vide = nom d\'hôte du serveur.') . '</div>'
-        . '<div>' . $fg('Cible SRV Autodiscover', '<input type="text" name="srv_target" value="' . $v('srv_target') . '" class="smx-inp">', 'Vide = nom d\'hôte du serveur.') . '</div>'
+        . '<div>' . $fg('Autodiscover host', '<input type="text" name="autodiscover_host" value="' . $v('autodiscover_host') . '" class="smx-inp">', 'Empty = the server\'s hostname.') . '</div>'
+        . '<div>' . $fg('Autodiscover SRV target', '<input type="text" name="srv_target" value="' . $v('srv_target') . '" class="smx-inp">', 'Empty = the server\'s hostname.') . '</div>'
         . '</div>'
-        . '<div style="margin-bottom:16px;">' . $chkCard('dmarc_check', 'Vérifier / suggérer DMARC', $ck('dmarc_check', 1)) . '</div>'
+        . '<div style="margin-bottom:16px;">' . $chkCard('dmarc_check', 'Check / suggest DMARC', $ck('dmarc_check', 1)) . '</div>'
         . '<input type="hidden" name="dmarc_rua" value="' . $v('dmarc_rua') . '">'
-        . $fg('Politique DMARC suggérée',
+        . $fg('Suggested DMARC policy',
             '<select name="dmarc_policy" class="smx-inp">' . $polOpt('none') . $polOpt('quarantine') . $polOpt('reject') . '</select>')
         . '</div>';
 
@@ -827,31 +827,31 @@ function _sm_billing_packageEditor(?object $row, string $csrf, bool $easMapiAvai
     // « Tranche de facturation » n'apparaît qu'en mode « À l'usage » (JS smxPlan()).
     $tierStyle = 'max-width:340px;margin-bottom:14px;' . ($planType === 'usage' ? '' : 'display:none;');
     $quota = '<div style="margin:14px 0 0;">'
-        . $fg('Type de facturation',
+        . $fg('Billing type',
             '<select name="plan_type" class="smx-inp" onchange="smxPlan(this.value)">'
-            . $ptOpt('fixe',  'Fixe — espace maximal bloqué (le serveur refuse au-delà)')
-            . $ptOpt('usage', 'À l\'usage — facturer l\'usage réel (plafonné à l\'espace max)')
+            . $ptOpt('fixe',  'Flat — maximum space enforced (the server refuses anything beyond)')
+            . $ptOpt('usage', 'Usage-based — bill actual usage (capped at the maximum space)')
             . '</select>')
         . '<div id="smx-tierwrap" style="' . $tierStyle . '">'
-        . $fg('Tranche de facturation (Go)',
+        . $fg('Billing tranche (GB)',
             '<input type="number" min="1" name="gb_per_tier" value="' . $v('gb_per_tier', '10') . '" class="smx-inp">',
-            'Incrément facturé à l\'usage (ex. 10 Go). Le prix d\'une tranche = le prix du produit dans WHMCS.')
+            'Increment billed in usage-based mode (e.g. 10 GB). The price of one tranche = the product\'s price in WHMCS.')
         . '</div>'
         . '<div class="smx-g2">'
-        . '<div>' . $fg('Espace disque maximal (Go)', '<input type="number" min="0" name="quota_gb" value="' . $v('quota_gb', '0') . '" class="smx-inp">',
-            '0 = illimité. Poussé comme limite dans SmarterMail ; en « à l\'usage », plafonne aussi la facturation (jamais au-delà).') . '</div>'
-        . '<div>' . $fg('Espace disque max par boîte (Go)', '<input type="number" min="0" name="max_mailbox_size_gb" value="' . $v('max_mailbox_size_gb', '0') . '" class="smx-inp">', '0 = illimité.') . '</div>'
-        . '<div>' . $fg('Nombre de comptes courriel', '<input type="number" min="0" name="max_users" value="' . $v('max_users', '0') . '" class="smx-inp">', '0 = illimité.') . '</div>'
-        . '<div>' . $fg('Nombre d\'alias de domaine', '<input type="number" min="0" name="max_domain_aliases" value="' . $v('max_domain_aliases', '0') . '" class="smx-inp">', '0 = fonctionnalité désactivée.') . '</div>'
+        . '<div>' . $fg('Maximum disk space (GB)', '<input type="number" min="0" name="quota_gb" value="' . $v('quota_gb', '0') . '" class="smx-inp">',
+            '0 = unlimited. Pushed to SmarterMail as a limit; in "usage-based" mode, it also caps billing (never beyond).') . '</div>'
+        . '<div>' . $fg('Max disk space per mailbox (GB)', '<input type="number" min="0" name="max_mailbox_size_gb" value="' . $v('max_mailbox_size_gb', '0') . '" class="smx-inp">', '0 = unlimited.') . '</div>'
+        . '<div>' . $fg('Number of email accounts', '<input type="number" min="0" name="max_users" value="' . $v('max_users', '0') . '" class="smx-inp">', '0 = unlimited.') . '</div>'
+        . '<div>' . $fg('Number of domain aliases', '<input type="number" min="0" name="max_domain_aliases" value="' . $v('max_domain_aliases', '0') . '" class="smx-inp">', '0 = feature disabled.') . '</div>'
         . '</div>'
         . '<input type="hidden" name="notify_threshold_pct" value="' . $v('notify_threshold_pct', '90') . '">'
         . '</div>';
 
     // ── Assemblage ───────────────────────────────────────────────────────────
-    $chipLabel = $isEdit ? 'Modifier' : 'Nouveau';
-    $chipRef   = $isEdit ? ('Forfait #' . $id) : 'Nouveau forfait';
+    $chipLabel = $isEdit ? 'Edit' : 'New';
+    $chipRef   = $isEdit ? ('Plan #' . $id) : 'New plan';
 
-    $h  = '<a class="smx-back" href="' . $base . '"><i class="fas fa-arrow-left"></i> Retour à la liste</a>';
+    $h  = '<a class="smx-back" href="' . $base . '"><i class="fas fa-arrow-left"></i> Back to the list</a>';
     $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing">';
     $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
     $h .= '<input type="hidden" name="action" value="savepackage">';
@@ -861,26 +861,26 @@ function _sm_billing_packageEditor(?object $row, string $csrf, bool $easMapiAvai
         . '<div style="display:flex;align-items:center;gap:8px;margin-bottom:16px;">'
         . '<span class="smx-chip">' . $chipLabel . '</span>'
         . '<span style="font-size:15px;font-weight:600;color:#334155;">' . _sm_billing_h($chipRef) . '</span></div>'
-        . '<label class="smx-lbl">Nom du forfait</label>'
-        . '<input type="text" name="name" required value="' . $v('name') . '" placeholder="Ex. Argent, Or, Entreprise…" class="smx-name">'
+        . '<label class="smx-lbl">Plan name</label>'
+        . '<input type="text" name="name" required value="' . $v('name') . '" placeholder="E.g. Silver, Gold, Business…" class="smx-name">'
         . '</div>';
     $h .= '<div class="smx-acc-body-outer">';
     $h .= '<div style="display:flex;justify-content:flex-end;gap:14px;margin-bottom:14px;">'
-        . '<span class="smx-toollink" onclick="smxAll(true)">Tout déplier</span>'
+        . '<span class="smx-toollink" onclick="smxAll(true)">Expand all</span>'
         . '<span style="color:#cbd5e1;">·</span>'
-        . '<span class="smx-toollink mut" onclick="smxAll(false)">Tout replier</span></div>';
-    $h .= $section('quota', 'fa-hdd', 'Quota et limitation', 'Type de facturation, espace disque, comptes et alias', $quota, true);
+        . '<span class="smx-toollink mut" onclick="smxAll(false)">Collapse all</span></div>';
+    $h .= $section('quota', 'fa-hdd', 'Quota and limits', 'Billing type, disk space, accounts and aliases', $quota, true);
     if ($easMapiAvailable) {
-        $h .= $section('proto', 'fa-envelope-open-text', 'Protocole MAPI et EAS', 'ActiveSync (EAS), MAPI/Exchange et leur tarification', $proto, false);
+        $h .= $section('proto', 'fa-envelope-open-text', 'MAPI and EAS protocols', 'ActiveSync (EAS), MAPI/Exchange and their pricing', $proto, false);
     } else {
         $h .= $proto; // EAS/MAPI désactivé globalement : uniquement les champs cachés, pas de section visible
     }
-    $h .= $section('dns', 'fa-globe', 'DNS', 'SPF, Autodiscover et suggestions DMARC', $dns, false);
-    $h .= $section('server', 'fa-server', 'Serveur', 'Chemins, IP de sortie, résiliation', $server, false);
+    $h .= $section('dns', 'fa-globe', 'DNS', 'SPF, Autodiscover and DMARC suggestions', $dns, false);
+    $h .= $section('server', 'fa-server', 'Server', 'Paths, outbound IP, termination', $server, false);
     $h .= '</div>'; // acc-body-outer
     $h .= '<div class="smx-actionbar">'
-        . '<button type="submit" class="smx-btn smx-btn-primary"><i class="fas fa-save"></i> ' . ($isEdit ? 'Enregistrer' : 'Créer le forfait') . '</button>'
-        . '<a class="smx-btn smx-btn-ghost" href="' . $base . '">Annuler</a></div>';
+        . '<button type="submit" class="smx-btn smx-btn-primary"><i class="fas fa-save"></i> ' . ($isEdit ? 'Save' : 'Create the plan') . '</button>'
+        . '<a class="smx-btn smx-btn-ghost" href="' . $base . '">Cancel</a></div>';
     $h .= '</div></form>';
     return $h;
 }
@@ -909,26 +909,26 @@ function _sm_billing_globalForm(string $csrf): string
     $h .= '<div class="smx-card"><div class="smx-card-body">';
 
     $h .= '<div style="margin-bottom:20px;"><label class="smx-chk"><input type="checkbox" name="eas_mapi_available" value="1"'
-        . ($easMapi ? ' checked' : '') . '><span>Le serveur SmarterMail propose <strong>EAS / MAPI</strong></span></label>'
-        . '<p class="smx-hint">Décochez si votre licence n\'inclut pas ActiveSync/MAPI : la section EAS/MAPI sera masquée '
-        . 'dans les forfaits et l\'espace client.</p></div>';
+        . ($easMapi ? ' checked' : '') . '><span>The SmarterMail server offers <strong>EAS / MAPI</strong></span></label>'
+        . '<p class="smx-hint">Untick if your SmarterMail licence does not include ActiveSync/MAPI: the EAS/MAPI section will be hidden '
+        . 'in plans and in the client area.</p></div>';
 
     // ── Politique de mot de passe (GLOBALE — déplacée hors des forfaits) ──────
-    $h .= '<div style="font-size:15px;font-weight:700;margin:4px 0 4px;">Politique de mot de passe (toutes les boîtes)</div>';
-    $h .= '<p class="smx-hint" style="margin:0 0 12px;">Règles appliquées à la création et au changement de mot de passe des boîtes, pour <strong>tous les forfaits</strong>. '
-        . 'Doit correspondre à la politique configurée dans SmarterMail.</p>';
-    $h .= '<div style="max-width:320px;margin-bottom:12px;"><label class="smx-lbl">Longueur minimale</label>'
+    $h .= '<div style="font-size:15px;font-weight:700;margin:4px 0 4px;">Password policy (all mailboxes)</div>';
+    $h .= '<p class="smx-hint" style="margin:0 0 12px;">Rules applied when a mailbox password is created or changed, for <strong>all plans</strong>. '
+        . 'Must match the policy configured in SmarterMail.</p>';
+    $h .= '<div style="max-width:320px;margin-bottom:12px;"><label class="smx-lbl">Minimum length</label>'
         . '<input type="number" min="1" name="pwd_min_len" value="' . (int) $pw['pwd_min_len'] . '" class="smx-inp"></div>';
     $h .= '<div class="smx-g2" style="margin-bottom:22px;">'
-        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_upper" value="1"' . ($pw['pwd_require_upper'] ? ' checked' : '') . '><span>Exiger une lettre majuscule</span></label>'
-        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_lower" value="1"' . ($pw['pwd_require_lower'] ? ' checked' : '') . '><span>Exiger une lettre minuscule</span></label>'
-        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_digit" value="1"' . ($pw['pwd_require_digit'] ? ' checked' : '') . '><span>Exiger un chiffre</span></label>'
-        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_special" value="1"' . ($pw['pwd_require_special'] ? ' checked' : '') . '><span>Exiger un caractère spécial</span></label>'
+        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_upper" value="1"' . ($pw['pwd_require_upper'] ? ' checked' : '') . '><span>Require an uppercase letter</span></label>'
+        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_lower" value="1"' . ($pw['pwd_require_lower'] ? ' checked' : '') . '><span>Require a lowercase letter</span></label>'
+        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_digit" value="1"' . ($pw['pwd_require_digit'] ? ' checked' : '') . '><span>Require a digit</span></label>'
+        . '<label class="smx-chk"><input type="checkbox" name="pwd_require_special" value="1"' . ($pw['pwd_require_special'] ? ' checked' : '') . '><span>Require a special character</span></label>'
         . '</div>';
 
-    $h .= '<div style="font-size:15px;font-weight:700;margin:4px 0 4px;">Nameservers (pré-sélection de l\'onglet du guide DNS)</div>';
-    $h .= '<p class="smx-hint" style="margin:0 0 16px;">Un nom de serveur par ligne. Sert uniquement à pré-sélectionner le bon '
-        . 'onglet du guide DNS selon les NS du domaine du client (aucun effet fonctionnel). Videz un champ pour retomber sur les valeurs par défaut.</p>';
+    $h .= '<div style="font-size:15px;font-weight:700;margin:4px 0 4px;">Nameservers (pre-selects the DNS guide tab)</div>';
+    $h .= '<p class="smx-hint" style="margin:0 0 16px;">One nameserver per line. Only used to pre-select the right '
+        . 'DNS guide tab based on the NS records of the client\'s domain (no functional effect). Clear a field to fall back to the default values.</p>';
     $h .= '<div class="smx-g3">';
     foreach (['cpanel' => 'cPanel', 'plesk' => 'Plesk', 'clientspace' => 'ClientSpace'] as $key => $label) {
         $h .= '<div><label class="smx-lbl">' . $label . '</label>'
@@ -937,7 +937,7 @@ function _sm_billing_globalForm(string $csrf): string
     $h .= '</div>';
 
     $h .= '</div><div class="smx-actionbar"><button type="submit" class="smx-btn smx-btn-primary">'
-        . '<i class="fas fa-save"></i> Enregistrer les réglages globaux</button></div>';
+        . '<i class="fas fa-save"></i> Save global settings</button></div>';
     $h .= '</div></form>';
     return $h;
 }
@@ -1003,7 +1003,7 @@ function _sm_billing_applyLimits(int $productId): array
     }
 
     logActivity(sprintf(
-        'SmarterMail [billing-addon] Application maxSize produit #%d : %d OK, %d échec(s) / %d actif(s).',
+        'SmarterMail [billing-addon] maxSize applied to product #%d: %d OK, %d failed / %d active.',
         $productId, $ok, $fail, count($services)
     ));
     return ['ok' => $ok, 'fail' => $fail, 'total' => count($services)];
@@ -1028,7 +1028,7 @@ function _sm_billing_productForm($product, array $s, int $activeCount, string $c
     $h  = '<div class="smx-card"><div class="smx-card-head" style="display:flex;align-items:center;gap:10px;">'
         . '<span style="font-size:15px;font-weight:700;">' . $name . '</span>'
         . '<span class="smx-tag">#' . $pid . '</span>'
-        . '<span class="smx-sub" style="margin-left:auto;">' . $activeCount . ' service(s) actif(s)</span></div>';
+        . '<span class="smx-sub" style="margin-left:auto;">' . $activeCount . ' active service(s)</span></div>';
     $h .= '<div class="smx-card-body">';
     $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing">';
     $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
@@ -1039,39 +1039,39 @@ function _sm_billing_productForm($product, array $s, int $activeCount, string $c
     $h .= '<input type="hidden" name="included_mailboxes" value="' . $e('included_mailboxes') . '">';
 
     $h .= '<div class="smx-g3">';
-    $h .= '<div><label class="smx-lbl">Modèle de facturation</label><select name="billing_model" class="smx-inp">'
-        . $modelOpt('tiers', 'Par tranches disque (historique)') . $modelOpt('flat', 'Forfait fixe') . '</select></div>';
-    $h .= '<div><label class="smx-lbl">Quota disque (Go)</label><input type="number" min="0" step="1" name="quota_gb" value="'
-        . $e('quota_gb') . '" class="smx-inp"><p class="smx-hint">0 = illimité.</p></div>';
-    $h .= '<div><label class="smx-lbl">Mode de dépassement</label><select name="overage_mode" class="smx-inp">'
-        . $modeOpt('block', 'Bloquer (maxSize serveur)') . $modeOpt('bill', 'Facturer l\'excédent') . $modeOpt('notify', 'Alerter seulement')
+    $h .= '<div><label class="smx-lbl">Billing model</label><select name="billing_model" class="smx-inp">'
+        . $modelOpt('tiers', 'Disk tranches (original)') . $modelOpt('flat', 'Flat rate') . '</select></div>';
+    $h .= '<div><label class="smx-lbl">Disk quota (GB)</label><input type="number" min="0" step="1" name="quota_gb" value="'
+        . $e('quota_gb') . '" class="smx-inp"><p class="smx-hint">0 = unlimited.</p></div>';
+    $h .= '<div><label class="smx-lbl">Overage mode</label><select name="overage_mode" class="smx-inp">'
+        . $modeOpt('block', 'Block (server maxSize)') . $modeOpt('bill', 'Bill the overage') . $modeOpt('notify', 'Alert only')
         . '</select></div>';
     $h .= '</div>';
     $h .= '<div class="smx-g2" style="margin-top:14px;">';
-    $h .= '<div><label class="smx-lbl">Prix tranche excédentaire ($)</label><input type="number" min="0" step="0.01" name="overage_price" value="'
-        . $e('overage_price') . '" class="smx-inp"><p class="smx-hint">Mode « facturer » uniquement.</p></div>';
-    $h .= '<div><label class="smx-lbl">Seuil d\'alerte (%)</label><input type="number" min="1" max="100" step="1" name="notify_threshold_pct" value="'
+    $h .= '<div><label class="smx-lbl">Overage tranche price ($)</label><input type="number" min="0" step="0.01" name="overage_price" value="'
+        . $e('overage_price') . '" class="smx-inp"><p class="smx-hint">"Bill" mode only.</p></div>';
+    $h .= '<div><label class="smx-lbl">Alert threshold (%)</label><input type="number" min="1" max="100" step="1" name="notify_threshold_pct" value="'
         . $e('notify_threshold_pct') . '" class="smx-inp"></div>';
     $h .= '</div>';
-    $h .= '<div style="margin-top:16px;"><button type="submit" class="smx-btn smx-btn-primary"><i class="fas fa-save"></i> Enregistrer</button></div>';
+    $h .= '<div style="margin-top:16px;"><button type="submit" class="smx-btn smx-btn-primary"><i class="fas fa-save"></i> Save</button></div>';
     $h .= '</form>';
 
     // Actions annexes : appliquer au parc + convertir en forfait.
     $h .= '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid #eef2f7;">';
     $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing" '
-        . 'onsubmit="return confirm(\'Appliquer la limite disque de ce produit à ses ' . $activeCount . ' service(s) actif(s) ?\');" style="display:inline;">';
+        . 'onsubmit="return confirm(\'Apply the disk limit of this product to its ' . $activeCount . ' active service(s)?\');" style="display:inline;">';
     $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
     $h .= '<input type="hidden" name="action" value="applylimits">';
     $h .= '<input type="hidden" name="product_id" value="' . $pid . '">';
     $h .= '<button type="submit" class="smx-btn smx-btn-ghost sm"' . ($activeCount > 0 ? '' : ' disabled')
-        . '><i class="fas fa-server"></i> Appliquer aux services actifs</button></form>';
+        . '><i class="fas fa-server"></i> Apply to active services</button></form>';
     $h .= '<form method="post" action="addonmodules.php?module=smartermail_billing" '
-        . 'onsubmit="return confirm(\'Créer un forfait depuis la configuration actuelle de ce produit, et le lier si aucun forfait n est encore sélectionné ?\');" style="display:inline;">';
+        . 'onsubmit="return confirm(\'Create a plan from the current configuration of this product, and link it if no plan is selected yet?\');" style="display:inline;">';
     $h .= '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">';
     $h .= '<input type="hidden" name="action" value="convertproduct">';
     $h .= '<input type="hidden" name="product_id" value="' . $pid . '">';
-    $h .= '<button type="submit" class="smx-btn smx-btn-ghost sm"><i class="fas fa-magic"></i> Convertir en forfait</button></form>';
-    $h .= '<span class="smx-hint" style="margin:0;">« Appliquer » pousse <code>maxSize</code> (mode bloquer). « Convertir » crée un forfait reflétant ces options.</span>';
+    $h .= '<button type="submit" class="smx-btn smx-btn-ghost sm"><i class="fas fa-magic"></i> Convert to plan</button></form>';
+    $h .= '<span class="smx-hint" style="margin:0;">"Apply" pushes <code>maxSize</code> (block mode). "Convert" creates a plan that reflects these options.</span>';
     $h .= '</div>';
 
     return $h . '</div></div>';
@@ -1085,11 +1085,11 @@ function _sm_billing_productsView(string $csrf): string
         ->orderBy('name')
         ->get(['id', 'name']);
 
-    $html = '<p class="smx-lead">Réglages de facturation par produit (modèle « hérité », table <code>mod_sm_product_settings</code>) — '
-        . 'utilisés pour les produits <strong>sans forfait</strong>. Sans réglage, un produit conserve le comportement historique.</p>';
+    $html = '<p class="smx-lead">Per-product billing settings ("legacy" model, table <code>mod_sm_product_settings</code>) — '
+        . 'used for products <strong>without a plan</strong>. Without settings, a product keeps its original behaviour.</p>';
 
     if (count($products) === 0) {
-        return $html . _sm_billing_alert('info', 'Aucun produit avec le type de serveur « smartermail » n\'a été trouvé.');
+        return $html . _sm_billing_alert('info', 'No product with the "smartermail" server type was found.');
     }
 
     foreach ($products as $p) {
@@ -1126,7 +1126,7 @@ function smartermail_billing_output($vars)
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'runupdate') {
         if (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
             _sm_billing_json(['ok' => false, 'code' => 'csrf',
-                'message' => 'Jeton de sécurité invalide. Rechargez la page et réessayez.']);
+                'message' => 'Invalid security token. Reload the page and try again.']);
         }
         // La version CONFIRMÉE par l'admin : le serveur peut en proposer une
         // autre entre l'affichage et le clic, on refuse alors plutôt que
@@ -1134,14 +1134,14 @@ function smartermail_billing_output($vars)
         $confirmed = (string) ($_POST['version'] ?? '');
         if (preg_match('/^[0-9]+(\.[0-9]+)*$/', $confirmed) !== 1) {
             _sm_billing_json(['ok' => false, 'code' => 'version',
-                'message' => 'Version à installer manquante. Rechargez la page et réessayez.']);
+                'message' => 'Version to install is missing. Reload the page and try again.']);
         }
         _sm_billing_json(_sm_updaterRun($confirmed));
     }
 
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
-            $notice = _sm_billing_alert('danger', 'Jeton de sécurité invalide. Rechargez la page et réessayez.');
+            $notice = _sm_billing_alert('danger', 'Invalid security token. Reload the page and try again.');
         } else {
             $action = (string) ($_POST['action'] ?? '');
 
@@ -1149,13 +1149,13 @@ function smartermail_billing_output($vars)
                 $pid   = (int) ($_POST['id'] ?? 0);
                 $newId = _sm_savePackage($pid ?: null, $_POST);
                 $notice = $newId > 0
-                    ? _sm_billing_alert('success', 'Forfait enregistré (#' . $newId . ').')
-                    : _sm_billing_alert('danger', 'Échec de l\'enregistrement (nom manquant ? voir le journal d\'activité).');
+                    ? _sm_billing_alert('success', 'Plan saved (#' . $newId . ').')
+                    : _sm_billing_alert('danger', 'Save failed (missing name? See the activity log).');
 
             } elseif ($action === 'deletepackage') {
                 $notice = _sm_deletePackage((int) ($_POST['id'] ?? 0))
-                    ? _sm_billing_alert('success', 'Forfait supprimé.')
-                    : _sm_billing_alert('danger', 'Échec de la suppression (voir le journal d\'activité).');
+                    ? _sm_billing_alert('success', 'Plan deleted.')
+                    : _sm_billing_alert('danger', 'Deletion failed (see the activity log).');
 
             } elseif ($action === 'saveglobal') {
                 $ns = [];
@@ -1175,13 +1175,13 @@ function smartermail_billing_output($vars)
                     'pwd_require_digit'   => !empty($_POST['pwd_require_digit']),
                     'pwd_require_special' => !empty($_POST['pwd_require_special']),
                 ]);
-                $notice = _sm_billing_alert('success', 'Réglages globaux enregistrés.');
+                $notice = _sm_billing_alert('success', 'Global settings saved.');
 
             } elseif ($action === 'savesettings') {
                 $pid = (int) ($_POST['product_id'] ?? 0);
                 $notice = ($pid > 0 && _sm_saveProductSettings($pid, $_POST))
-                    ? _sm_billing_alert('success', 'Réglages du produit #' . $pid . ' enregistrés.')
-                    : _sm_billing_alert('danger', 'Échec de l\'enregistrement (voir le journal d\'activité).');
+                    ? _sm_billing_alert('success', 'Settings for product #' . $pid . ' saved.')
+                    : _sm_billing_alert('danger', 'Save failed (see the activity log).');
 
             } elseif ($action === 'applylimits') {
                 $pid = (int) ($_POST['product_id'] ?? 0);
@@ -1189,7 +1189,7 @@ function smartermail_billing_output($vars)
                     $r = _sm_billing_applyLimits($pid);
                     $notice = _sm_billing_alert(
                         $r['fail'] > 0 ? 'warning' : 'success',
-                        sprintf('Limites appliquées : %d OK, %d échec(s) sur %d service(s) actif(s).', $r['ok'], $r['fail'], $r['total'])
+                        sprintf('Limits applied: %d OK, %d failed, out of %d active service(s).', $r['ok'], $r['fail'], $r['total'])
                     );
                 }
 
@@ -1200,32 +1200,32 @@ function smartermail_billing_output($vars)
                     // jour resterait vide jusqu'au prochain cron et l'admin
                     // croirait l'activation incomplète.
                     _sm_activationHeartbeat(true);
-                    $notice = _sm_billing_alert('success', 'Module activé. Les mises à jour sont désormais disponibles.');
+                    $notice = _sm_billing_alert('success', 'Module activated. Updates are now available.');
                 } else {
                     // Les codes du serveur d'activation traduits en gestes concrets.
                     $msg = match ($r['error']) {
-                        'unknown_key'           => 'Clé inconnue. Vérifiez la saisie, ou contactez votre fournisseur.',
-                        'key_product_mismatch'  => 'Cette clé correspond à un autre produit.',
-                        'key_suspended'         => 'Cette clé est suspendue. Contactez votre fournisseur.',
-                        'key_revoked'           => 'Cette clé a été révoquée. Contactez votre fournisseur.',
-                        'key_rebind_cooldown'   => 'Cette clé est encore liée à un autre serveur. '
-                                                   . 'Attendez la fin du délai de re-liaison, ou demandez '
-                                                   . 'une réinitialisation du lien serveur à votre fournisseur.',
-                        'clé vide'              => 'Saisissez une clé d\'activation.',
-                        default                 => 'Activation impossible : ' . (string) ($r['error'] ?? 'raison inconnue'),
+                        'unknown_key'           => 'Unknown key. Check what you entered, or contact your provider.',
+                        'key_product_mismatch'  => 'This key belongs to another product.',
+                        'key_suspended'         => 'This key is suspended. Contact your provider.',
+                        'key_revoked'           => 'This key has been revoked. Contact your provider.',
+                        'key_rebind_cooldown'   => 'This key is still bound to another server. '
+                                                   . 'Wait for the rebind delay to end, or ask your '
+                                                   . 'provider to reset the server binding.',
+                        'empty key'             => 'Enter an activation key.',
+                        default                 => 'Activation failed: ' . (string) ($r['error'] ?? 'unknown reason'),
                     };
                     // Rappel systématique : rien n'est cassé pour autant.
                     $notice = _sm_billing_alert('warning', $msg
-                        . ' Le module continue de fonctionner normalement, sans mises à jour.');
+                        . ' The module keeps working normally, without updates.');
                 }
 
             } elseif ($action === 'convertproduct') {
                 $pid   = (int) ($_POST['product_id'] ?? 0);
                 $newId = _sm_billing_convertProduct($pid);
                 $notice = $newId > 0
-                    ? _sm_billing_alert('success', 'Produit #' . $pid . ' converti en forfait #' . $newId
-                        . ' (lié au produit si aucun forfait n\'était sélectionné). À vérifier dans l\'onglet « Forfaits ».')
-                    : _sm_billing_alert('danger', 'Échec de la conversion (voir le journal d\'activité).');
+                    ? _sm_billing_alert('success', 'Product #' . $pid . ' converted to plan #' . $newId
+                        . ' (linked to the product if no plan was selected). Review it in the "Plans" tab.')
+                    : _sm_billing_alert('danger', 'Conversion failed (see the activity log).');
             }
         }
     }
@@ -1250,13 +1250,13 @@ function smartermail_billing_output($vars)
         $wanted = (string) $_GET['updated'];
         $now    = (string) (_sm_activationStatus()['installed'] ?? '');
         $notice .= $now === $wanted
-            ? _sm_billing_alert('success', 'Mise à jour terminée : la version ' . $wanted . ' est installée et active.')
-            : _sm_billing_alert('warning', 'Les fichiers de la version ' . $wanted . ' ont été installés, mais '
-                . 'la version en service est encore la ' . $now . '. Rechargez la page dans quelques secondes ; '
-                . 'si rien ne change, videz le cache OPcache (redémarrage de PHP-FPM).');
+            ? _sm_billing_alert('success', 'Update complete: version ' . $wanted . ' is installed and active.')
+            : _sm_billing_alert('warning', 'The files of version ' . $wanted . ' have been installed, but '
+                . 'the running version is still ' . $now . '. Reload the page in a few seconds; '
+                . 'if nothing changes, clear the OPcache (restart PHP-FPM).');
         if (!empty($_GET['opc']) && $now === $wanted) {
-            $notice .= _sm_billing_alert('info', 'OPcache n\'a pas pu être vidé par le module (opcache.restrict_api). '
-                . 'Si un comportement de l\'ancienne version persiste, redémarrez PHP-FPM.');
+            $notice .= _sm_billing_alert('info', 'The module could not clear OPcache (opcache.restrict_api). '
+                . 'If behaviour from the old version persists, restart PHP-FPM.');
         }
     }
 
@@ -1286,7 +1286,7 @@ function smartermail_billing_output($vars)
             }
             $body .= $row
                 ? _sm_billing_packageEditor($row, $csrf, $easMapiAvailable)
-                : (_sm_billing_alert('warning', 'Forfait introuvable.') . _sm_billing_packagesList($csrf));
+                : (_sm_billing_alert('warning', 'Plan not found.') . _sm_billing_packagesList($csrf));
         } else {
             $body .= _sm_billing_packagesList($csrf);
         }
@@ -1301,7 +1301,7 @@ function smartermail_billing_output($vars)
   } catch (\Throwable $e) {
       logActivity('SmarterMail [billing-addon] output EXCEPTION: ' . $e->getMessage()
           . ' @ ' . $e->getFile() . ':' . $e->getLine());
-      echo '<div class="alert alert-danger"><strong>Erreur du module SmarterMail Forfaits :</strong> '
+      echo '<div class="alert alert-danger"><strong>SmarterMail — Plans module error:</strong> '
           . htmlspecialchars($e->getMessage()) . '</div>';
   }
 }
@@ -1348,7 +1348,7 @@ function _sm_billing_convertProduct(int $productId): int
         $plan = 'usage';
 
         $data = [
-            'name'                   => mb_substr('Converti — ' . (string) $p->name, 0, 190),
+            'name'                   => mb_substr('Converted — ' . (string) $p->name, 0, 190),
             'offer_eas'              => (($co['configoption14'] ?? 'on') === 'on') ? 1 : 0,
             'offer_mapi'             => (($co['configoption15'] ?? 'on') === 'on') ? 1 : 0,
             'price_eas'              => $norm['price_eas'],
@@ -1389,10 +1389,10 @@ function _sm_billing_convertProduct(int $productId): int
         if (_sm_parsePackageId((string) ($co['configoption24'] ?? '')) <= 0) {
             Capsule::table('tblproducts')->where('id', $productId)->update(['configoption24' => (string) $newId]);
         }
-        logActivity('SmarterMail [forfaits] Produit #' . $productId . ' converti en forfait #' . $newId . '.');
+        logActivity('SmarterMail [plans] Product #' . $productId . ' converted to plan #' . $newId . '.');
         return $newId;
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [forfaits] conversion produit #' . $productId . ' échouée : ' . $e->getMessage());
+        logActivity('SmarterMail [plans] conversion of product #' . $productId . ' failed: ' . $e->getMessage());
         return 0;
     }
 }

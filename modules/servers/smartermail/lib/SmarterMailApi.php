@@ -220,9 +220,9 @@ class SmarterMailApi
             static $httpWarned = [];
             if (!isset($httpWarned[$hostname])) {
                 $httpWarned[$hostname] = true;
-                logActivity('SmarterMail [SÉCURITÉ] Connexion en HTTP vers « ' . $hostname
-                    . ' » : les identifiants SysAdmin et les tokens JWT transitent EN CLAIR. '
-                    . 'Activez SSL sur ce serveur (Configuration → Serveurs).');
+                logActivity('SmarterMail [SECURITY] HTTP connection to "' . $hostname
+                    . '": SysAdmin credentials and JWT tokens are sent IN CLEAR TEXT. '
+                    . 'Enable SSL for this server (Configuration → System Settings → Servers).');
             }
         }
     }
@@ -323,7 +323,7 @@ class SmarterMailApi
         // ré-exécuter une création/modification. Backoff progressif avec jitter.
         $idempotent  = ($method === 'GET' || $method === 'DELETE');
         $maxAttempts = $idempotent ? 3 : 1;
-        $resp        = ['success' => false, 'code' => 0, 'data' => null, 'error' => 'Non exécuté'];
+        $resp        = ['success' => false, 'code' => 0, 'data' => null, 'error' => 'Not executed'];
 
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
             $resp = $this->execute($method, $url, $method === 'POST' ? $data : [], $token);
@@ -399,7 +399,7 @@ class SmarterMailApi
                 'success' => false,
                 'code'    => 0,   // 0 = erreur réseau, pas HTTP
                 'data'    => null,
-                'error'   => 'Erreur réseau cURL : ' . $curlError,
+                'error'   => 'cURL network error: ' . $curlError,
             ];
         }
 
@@ -410,16 +410,16 @@ class SmarterMailApi
         $error   = null;
 
         if (!$success) {
-            $error = $decoded['message'] ?? 'Erreur HTTP ' . $httpCode;
+            $error = $decoded['message'] ?? 'HTTP error ' . $httpCode;
         } elseif (!empty($result) && $decoded === null && json_last_error() !== JSON_ERROR_NONE) {
             // (P0.2) HTTP 2xx mais corps NON-JSON (proxy/WAF, portail, maintenance IIS).
             $success = false;
-            $error   = 'Réponse non-JSON (HTTP ' . $httpCode . ')';
+            $error   = 'Non-JSON response (HTTP ' . $httpCode . ')';
         } elseif (is_array($decoded) && array_key_exists('success', $decoded)
                   && $decoded['success'] === false) {
             // (P0.2) HTTP 200 avec { "success": false, "message": "..." } = échec métier.
             $success = false;
-            $error   = (string) ($decoded['message'] ?? 'Erreur métier API (success=false)');
+            $error   = (string) ($decoded['message'] ?? 'API reported a failure (success=false)');
         }
 
         return [
@@ -591,7 +591,7 @@ class SmarterMailApi
      * @param  string $domain  Nom de domaine
      * @return array  ['token'=>?string, 'code'=>int, 'error'=>?string,
      *                 'rawData'=>array, 'via'=>string]  via ∈ manage-domain |
-     *                 impersonate-user | aucune
+     *                 impersonate-user | none
      */
     private function impersonateDomain(string $saToken, string $domain): array
     {
@@ -615,9 +615,9 @@ class SmarterMailApi
         if ($adminEmail === null) {
             return [
                 'token' => null, 'code' => $resp['code'],
-                'error' => ($resp['error'] ?? 'impersonification refusée')
-                    . ' ; aucun administrateur de domaine utilisable pour le repli',
-                'rawData' => $resp['data'] ?? [], 'via' => 'aucune',
+                'error' => ($resp['error'] ?? 'impersonation refused')
+                    . '; no usable domain administrator for the fallback',
+                'rawData' => $resp['data'] ?? [], 'via' => 'none',
             ];
         }
 
@@ -627,9 +627,9 @@ class SmarterMailApi
         return [
             'token'   => $token,
             'code'    => $imp['code'],
-            'error'   => $token ? null : ($imp['error'] ?? 'réponse sans impersonateAccessToken'),
+            'error'   => $token ? null : ($imp['error'] ?? 'response without impersonateAccessToken'),
             'rawData' => $imp['data'] ?? [],
-            'via'     => $token ? 'impersonate-user' : 'aucune',
+            'via'     => $token ? 'impersonate-user' : 'none',
         ];
     }
 
@@ -852,14 +852,14 @@ class SmarterMailApi
             // Restreint aux CHAÎNES : un secret est toujours une chaîne, alors
             // qu'un booléen ou un entier ne divulgue rien. Sans cette nuance, le
             // champ le plus utile du diagnostic — `requiresPasswordChange`, qui
-            // contient « password » — serait masqué en « (présent, 1 car.) » et
+            // contient « password » — serait masqué en « (present, 1 chars) » et
             // on perdrait précisément l'information cherchée. (Cas constaté par
             // tools/test_domain_scope.php avant même la première mise en ligne.)
             if (is_string($value)
                 && preg_match('/token|password|secret|key|totp|otp|pin|hash|salt|credential/i', (string) $key)) {
                 $safe[$key] = $value === ''
-                    ? '(vide)'
-                    : '(présent, ' . strlen($value) . ' car.)';
+                    ? '(empty)'
+                    : '(present, ' . strlen($value) . ' chars)';
                 continue;
             }
 
@@ -1884,9 +1884,9 @@ class SmarterMailApi
             // Ne JAMAIS échouer en silence : une liste vide est indistinguable
             // d'un domaine sans aucune boîte. On trace la cause pour l'admin.
             if (function_exists('logActivity')) {
-                logActivity('SmarterMail [getUsers] Liste des comptes indisponible'
+                logActivity('SmarterMail [getUsers] Account list unavailable'
                     . ' | HTTP ' . ($resp['code'] ?? 0)
-                    . ' | erreur: ' . ($resp['error'] ?? 'inconnue'));
+                    . ' | error: ' . ($resp['error'] ?? 'unknown'));
             }
 
             return [];
@@ -2897,7 +2897,7 @@ class SmarterMailApi
                 'success' => false,
                 'code'    => 0,
                 'data'    => null,
-                'error'   => 'Erreur réseau cURL : ' . $curlError,
+                'error'   => 'cURL network error: ' . $curlError,
             ];
         }
 
@@ -2908,7 +2908,7 @@ class SmarterMailApi
             'success' => $success,
             'code'    => $httpCode,
             'data'    => $decoded,
-            'error'   => $success ? null : ($decoded['message'] ?? 'Erreur HTTP ' . $httpCode),
+            'error'   => $success ? null : ($decoded['message'] ?? 'HTTP error ' . $httpCode),
         ];
     }
 

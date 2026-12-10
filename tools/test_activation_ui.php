@@ -30,8 +30,8 @@ declare(strict_types=1);
 namespace WHMCS\Database {
     class Capsule
     {
-        public static function schema() { throw new \RuntimeException('BD non disponible en test'); }
-        public static function table($t) { throw new \RuntimeException('BD non disponible en test'); }
+        public static function schema() { throw new \RuntimeException('DB not available in test'); }
+        public static function table($t) { throw new \RuntimeException('DB not available in test'); }
     }
 }
 
@@ -78,26 +78,26 @@ namespace {
 
     /** Tous les états atteignables, avec le ton attendu. */
     $states = [
-        'jamais activé'    => [st(['license' => 'not_activated', 'update' => 'unknown', 'key_masked' => null, 'support_expires_at' => null]), 'warn'],
-        'révoqué'          => [st(['license' => 'revoked', 'update' => 'unknown']), 'warn'],
-        'statut inconnu'   => [st(['license' => 'unknown', 'update' => 'unknown', 'stale' => true]), 'mute'],
-        'hors support'     => [st(['update' => 'update_blocked', 'latest' => '1.29.0', 'support_expires_at' => '2026-01-01']), 'warn'],
-        'MAJ disponible'   => [st(['update' => 'update_available', 'target' => '1.29.0', 'latest' => '1.29.0']), 'ok'],
-        'à jour'           => [st(), 'ok'],
+        'never activated'  => [st(['license' => 'not_activated', 'update' => 'unknown', 'key_masked' => null, 'support_expires_at' => null]), 'warn'],
+        'revoked'          => [st(['license' => 'revoked', 'update' => 'unknown']), 'warn'],
+        'status unknown'   => [st(['license' => 'unknown', 'update' => 'unknown', 'stale' => true]), 'mute'],
+        'out of support'   => [st(['update' => 'update_blocked', 'latest' => '1.29.0', 'support_expires_at' => '2026-01-01']), 'warn'],
+        'update available' => [st(['update' => 'update_available', 'target' => '1.29.0', 'latest' => '1.29.0']), 'ok'],
+        'up to date'       => [st(), 'ok'],
     ];
 
-    echo "\n=== 1. Ton correct pour chaque état (un impayé n'est JAMAIS vert) ===\n";
+    echo "\n=== 1. Correct tone for each state (an unpaid state is NEVER green) ===\n";
     foreach ($states as $label => [$state, $expectedTone]) {
         [$text, $tone, $hint] = _sm_billing_licenseBadge($state);
-        ok("$label → ton « $expectedTone »", $tone === $expectedTone);
-        ok("$label → libellé non vide",      is_string($text) && trim($text) !== '');
-        ok("$label → infobulle non vide",    is_string($hint) && trim($hint) !== '');
+        ok("$label → tone \"$expectedTone\"", $tone === $expectedTone);
+        ok("$label → non-empty label",       is_string($text) && trim($text) !== '');
+        ok("$label → non-empty tooltip",     is_string($hint) && trim($hint) !== '');
     }
 
-    echo "\n=== 2. Aucun état non nominal ne menace le fonctionnement ===\n";
+    echo "\n=== 2. No non-nominal state threatens operation ===\n";
     // Réassurance obligatoire dès que le ton n'est pas « ok » : le client doit
     // lire NOIR SUR BLANC que son service de courriel n'est pas en jeu.
-    $reassurances = ['continue de fonctionner', 'fonctionne normalement', 'aucun impact', 'sans limitation'];
+    $reassurances = ['keeps working', 'works normally', 'no impact', 'without limitation'];
     foreach ($states as $label => [$state, $expectedTone]) {
         [$text, $tone, $hint] = _sm_billing_licenseBadge($state);
         if ($tone === 'ok') {
@@ -111,45 +111,45 @@ namespace {
                 break;
             }
         }
-        ok("$label → porte une réassurance explicite", $found);
+        ok("$label → carries an explicit reassurance", $found);
     }
 
-    echo "\n=== 3. Un geste est nommé quand une action est requise ===\n";
+    echo "\n=== 3. An action is named when one is required ===\n";
     // « Hors support » et « révoqué » ne se règlent pas en attendant : dire
     // d'attendre coûterait le renouvellement.
-    [, , $hintBlocked] = _sm_billing_licenseBadge($states['hors support'][0]);
-    ok('hors support → invite à renouveler',  stripos($hintBlocked, 'renouvel') !== false);
-    ok('hors support → ne dit pas d\'attendre', stripos($hintBlocked, 'plus tard') === false);
+    [, , $hintBlocked] = _sm_billing_licenseBadge($states['out of support'][0]);
+    ok('out of support → asks to renew',        stripos($hintBlocked, 'renew') !== false);
+    ok('out of support → does not say to wait', stripos($hintBlocked, 'later') === false);
 
-    [, , $hintRevoked] = _sm_billing_licenseBadge($states['révoqué'][0]);
-    ok('révoqué → explique la cause',          stripos($hintRevoked, 'autre serveur') !== false);
+    [, , $hintRevoked] = _sm_billing_licenseBadge($states['revoked'][0]);
+    ok('revoked → explains the cause',          stripos($hintRevoked, 'another server') !== false);
 
-    [, , $hintNew] = _sm_billing_licenseBadge($states['jamais activé'][0]);
-    ok('jamais activé → invite à activer',     stripos($hintNew, 'activez') !== false);
+    [, , $hintNew] = _sm_billing_licenseBadge($states['never activated'][0]);
+    ok('never activated → asks to activate',    stripos($hintNew, 'activate it') !== false);
 
-    echo "\n=== 4. Les versions concernées sont nommées ===\n";
+    echo "\n=== 4. The versions involved are named ===\n";
     // « Une mise à jour est disponible » sans numéro n'aide ni à décider, ni à
     // renouveler.
-    [$textAvail, , $hintAvail] = _sm_billing_licenseBadge($states['MAJ disponible'][0]);
-    ok('MAJ disponible → version dans le libellé', str_contains($textAvail, '1.29.0'));
-    ok('MAJ disponible → version installée citée', str_contains($hintAvail, '1.28.0'));
+    [$textAvail, , $hintAvail] = _sm_billing_licenseBadge($states['update available'][0]);
+    ok('update available → version in the label',     str_contains($textAvail, '1.29.0'));
+    ok('update available → installed version quoted', str_contains($hintAvail, '1.28.0'));
 
-    [$textBlocked] = _sm_billing_licenseBadge($states['hors support'][0]);
-    ok('hors support → version refusée citée',     str_contains($hintBlocked, '1.29.0'));
-    ok('hors support → échéance dans le libellé',  str_contains($textBlocked, '2026-01-01'));
+    [$textBlocked] = _sm_billing_licenseBadge($states['out of support'][0]);
+    ok('out of support → refused version quoted',     str_contains($hintBlocked, '1.29.0'));
+    ok('out of support → end date in the label',      str_contains($textBlocked, '2026-01-01'));
 
-    [$textOk] = _sm_billing_licenseBadge($states['à jour'][0]);
-    ok('à jour → échéance visible',                str_contains($textOk, '2027-12-01'));
+    [$textOk] = _sm_billing_licenseBadge($states['up to date'][0]);
+    ok('up to date → end date visible',               str_contains($textOk, '2027-12-01'));
 
-    echo "\n=== 5. Aucune clé complète ne fuite dans l'affichage ===\n";
+    echo "\n=== 5. No full key leaks into the display ===\n";
     $full = 'SMWM-AB3CD-EF4GH-JK5MN-PQ6RS';
     foreach ($states as $label => [$state, $tone]) {
         $state['key_masked'] = \SmarterMailActivation::maskKey($full);
         [$text, , $hint] = _sm_billing_licenseBadge($state);
-        ok("$label → clé absente du badge", !str_contains($text . $hint, 'EF4GH'));
+        ok("$label → key absent from the badge", !str_contains($text . $hint, 'EF4GH'));
     }
 
-    echo "\n=== 6. Robustesse : état incomplet ou inattendu ===\n";
+    echo "\n=== 6. Robustness: incomplete or unexpected state ===\n";
     // Le badge est rendu sur TOUTES les vues de l'addon : il ne doit jamais
     // casser la page, même alimenté par un état dégradé.
     $threw = false;
@@ -158,29 +158,29 @@ namespace {
             ['license' => 'active', 'update' => 'update_available', 'installed' => '1.28.0',
              'target' => null, 'latest' => null, 'support_expires_at' => null,
              'stale' => false, 'last_error' => null, 'key_masked' => null],
-            ['license' => 'inattendu', 'update' => 'inattendu', 'installed' => '',
+            ['license' => 'unexpected', 'update' => 'unexpected', 'installed' => '',
              'target' => null, 'latest' => null, 'support_expires_at' => null,
              'stale' => true, 'last_error' => null, 'key_masked' => null],
         ] as $weird) {
             [$t, $tn, $hn] = _sm_billing_licenseBadge($weird);
             if (!is_string($t) || !is_string($tn) || !is_string($hn)) {
-                throw new \RuntimeException('type de retour invalide');
+                throw new \RuntimeException('invalid return type');
             }
         }
     } catch (\Throwable $e) {
         $threw = true;
     }
-    ok('état dégradé → aucune exception, triplet valide', $threw === false);
+    ok('degraded state → no exception, valid triplet', $threw === false);
 
     // Un statut inconnu ne doit surtout pas passer pour « actif ».
     [, $toneWeird] = _sm_billing_licenseBadge([
-        'license' => 'inattendu', 'update' => 'inattendu', 'installed' => '1.28.0',
+        'license' => 'unexpected', 'update' => 'unexpected', 'installed' => '1.28.0',
         'target' => null, 'latest' => null, 'support_expires_at' => null,
         'stale' => false, 'last_error' => null, 'key_masked' => null,
     ]);
-    ok('licence de valeur inconnue → pas vert', $toneWeird !== 'ok');
+    ok('licence with an unknown value → not green', $toneWeird !== 'ok');
 
     echo "\n" . str_repeat('─', 60) . "\n";
-    printf("%d assertions — %d OK, %d ÉCHEC%s\n", $pass + $fail, $pass, $fail, $fail === 1 ? '' : 'S');
+    printf("%d assertions — %d OK, %d failure%s\n", $pass + $fail, $pass, $fail, $fail === 1 ? '' : 's');
     exit($fail === 0 ? 0 : 1);
 }

@@ -31,10 +31,10 @@ Unzip the archive **at the root of your WHMCS**. The paths inside are already co
 ```
 modules/servers/smartermail/          the provisioning module
 modules/addons/smartermail_billing/   the plan manager (and the Licence tab)
-documentation/                        this documentation
+README.md                             link to this documentation
 ```
 
-Then activate the addon: **Configuration → System Settings → Addon Modules** → activate **"SmarterMail — Forfaits"**, and tick the administrator roles that should have access.
+Then activate the addon: **Configuration → System Settings → Addon Modules** → activate **"SmarterMail — Plans"**, and tick the administrator roles that should have access.
 
 > **The addon is not optional.** It carries the **Licence** tab where your key is entered. Without it the module runs, but cannot be activated — so it will never receive updates.
 
@@ -42,7 +42,7 @@ No database changes are required: the module's tables are created automatically 
 
 ## 4. Activate your licence
 
-Open **Addons → SmarterMail — Forfaits → Licence tab**, paste your `SMWM-…` key and click **Activate**.
+Open **Addons → SmarterMail — Plans → Licence tab**, paste your `SMWM-…` key and click **Activate**.
 
 The badge at the top of the page should switch to **"Active · updates until …"**.
 
@@ -106,12 +106,12 @@ The badge on the **Licence** tab tells you: **"Update 1.29.0 available"**.
 
 ### In one click, from WHMCS (from version 1.29.0)
 
-1. **Back up your WHMCS database.**
-2. Open **Addons → SmarterMail — Forfaits → Licence tab** and click **Mettre à jour** (Update).
-3. In the dialog that opens, tick the box confirming you backed up the WHMCS database, then click **Mettre à jour**.
+1. As a precaution, **back up your WHMCS database**. The update does not modify the database: it only replaces the module's files.
+2. Open **Addons → SmarterMail — Plans → Licence tab** and click **Update**.
+3. In the dialog that opens, tick **"I have backed up the WHMCS database."**, then click **Update**.
 4. When it is done, the page reloads and confirms the installed version.
 
-The module downloads the archive, checks it **before** touching anything, keeps a copy of the current files, then replaces them. On any error, the original files are restored: the module is never left half-updated. The copy of the previous version is shown on the Licence tab (the last three are kept, in the server's temporary directory).
+The module downloads the archive, checks it **before** touching anything, keeps a copy of the current files, then replaces them. On any error, the original files are restored: the module is never left half-updated. The copy of the previous version is shown on the Licence tab (only the most recent one is kept, in the server's temporary directory, to save disk space).
 
 For the button to work, PHP must be able to **write** to `modules/servers/smartermail/` and `modules/addons/smartermail_billing/`, and have the `zip` and `curl` extensions. Otherwise the dialog says so and nothing is changed: use the manual method.
 

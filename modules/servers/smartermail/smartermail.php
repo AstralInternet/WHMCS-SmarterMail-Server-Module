@@ -137,12 +137,12 @@ function smartermail_MetaData(): array
 {
     return [
         // Nom affiché dans l'admin WHMCS (liste des modules serveur)
-        'DisplayName' => 'SmarterMail (Hébergement Courriel)',
+        'DisplayName' => 'SmarterMail (Email Hosting)',
 
         // Version du module — incrémenter à chaque déploiement en production
         // Format : MAJEUR.MINEUR.CORRECTIF  (ex: 1.0.1 pour un correctif, 1.1.0 pour une nouveauté)
         // Voir CHANGELOG.md à la racine du dépôt pour l'historique détaillé.
-        'MODVersion' => '1.29.1',
+        'MODVersion' => '1.30.0',
 
         // Version de l'API WHMCS utilisée (1.1 = compatibilité large)
         'APIVersion' => '1.1',
@@ -204,96 +204,97 @@ function smartermail_ConfigOptions(): array
         // ── FACTURATION ──────────────────────────────────────────────────────
 
         'configoption1' => [
-            'FriendlyName' => 'GB par tranche de facturation',
+            'FriendlyName' => 'GB per billing tranche',
             'Type'         => 'text',
             'Size'         => '5',
             'Default'      => '10',
             'Description'  => implode(' ', [
-                'Nombre de Go par incrément.',
-                'Ex: valeur=10, produit à 6$/mois → client utilisant 21 Go sera facturé',
-                '3 tranches × 6$ = 18$, avec "21.00 Go utilisés sur 30 Go facturés" sur la facture.',
+                'Size of one disk-usage increment, in GB. The product\'s recurring price is charged once per started tranche.',
+                'E.g. value=10, product at $6/month → a customer using 21 GB is billed',
+                '3 tranches × $6 = $18, shown as "21.00 GB used of 30 GB billed" on the invoice.',
             ]),
         ],
 
         'configoption2' => [
-            'FriendlyName' => 'Prix ActiveSync (EAS) / boîte / mois ($)',
+            'FriendlyName' => 'ActiveSync (EAS) price / mailbox / month',
             'Type'         => 'text',
             'Size'         => '8',
             'Default'      => '2.00',
             'Description'  => implode(' ', [
-                'Frais mensuels ajoutés par boîte courriel ayant ActiveSync activé.',
-                'Une ligne séparée sera ajoutée sur la facture par boîte.',
-                'Mettre 0 pour désactiver la facturation EAS.',
+                'Monthly fee added per mailbox that has ActiveSync enabled.',
+                'One separate invoice line is added per mailbox.',
+                'Set to 0 to disable EAS billing.',
             ]),
         ],
 
         'configoption3' => [
-            'FriendlyName' => 'Prix MAPI/Exchange / boîte / mois ($)',
+            'FriendlyName' => 'MAPI/Exchange price / mailbox / month',
             'Type'         => 'text',
             'Size'         => '8',
             'Default'      => '3.00',
             'Description'  => implode(' ', [
-                'Frais mensuels ajoutés par boîte courriel ayant MAPI (Outlook mode Exchange) activé.',
-                'Mettre 0 pour désactiver la facturation MAPI.',
+                'Monthly fee added per mailbox that has MAPI (Outlook Exchange mode) enabled.',
+                'Set to 0 to disable MAPI billing.',
             ]),
         ],
 
         'configoption4' => [
-            'FriendlyName' => 'Prix combiné EAS + MAPI / boîte / mois ($)',
+            'FriendlyName' => 'Combined EAS + MAPI price / mailbox / month',
             'Type'         => 'text',
             'Size'         => '8',
             'Default'      => '4.50',
             'Description'  => implode(' ', [
-                'Tarif réduit appliqué si une boîte a BOTH EAS ET MAPI activés.',
-                'Remplace les deux prix séparés (pas de cumul).',
-                'Mettre 0 pour utiliser les deux prix séparément même en combinaison.',
+                'Discounted rate applied when a mailbox has BOTH EAS AND MAPI enabled.',
+                'Replaces the two separate prices (no stacking).',
+                'Set to 0 to bill the two separate prices even when combined.',
             ]),
         ],
 
         // ── PARAMÈTRES SMARTERMAIL ────────────────────────────────────────────
 
         'configoption5' => [
-            'FriendlyName' => 'Chemin des domaines sur le serveur',
+            'FriendlyName' => 'Domain storage path on the server',
             'Type'         => 'text',
             'Size'         => '40',
             'Default'      => 'C:\\SmarterMail\\Domains\\',
             'Description'  => implode(' ', [
-                'Chemin de stockage sur le serveur Windows SmarterMail.',
-                'Le nom du domaine sera automatiquement ajouté à la fin.',
-                'Ex: "C:\\SmarterMail\\Domains\\" → stocke dans "C:\\SmarterMail\\Domains\\client.com\\"',
+                'Storage path on the Windows SmarterMail server.',
+                'The domain name is appended automatically.',
+                'E.g. "C:\\SmarterMail\\Domains\\" → stored in "C:\\SmarterMail\\Domains\\client.com\\".',
+                'Must be a valid path on that server, otherwise Create fails.',
             ]),
         ],
 
         'configoption6' => [
-            'FriendlyName' => 'Adresse IP de sortie (outbound)',
+            'FriendlyName' => 'Outbound IP address',
             'Type'         => 'text',
             'Size'         => '20',
             'Default'      => 'default',
             'Description'  => implode(' ', [
-                'IP utilisée pour envoyer les courriels sortants de ce domaine.',
-                'Laisser "default" pour utiliser l\'IP par défaut du serveur.',
-                'Utile si le serveur a plusieurs IPs (ex: IPs dédiées par client).',
+                'IP used to send this domain\'s outbound mail.',
+                'Leave "default" to use the server\'s default IP.',
+                'Useful when the server has several IPs (e.g. dedicated sending IPs per customer).',
             ]),
         ],
 
         'configoption7' => [
-            'FriendlyName' => 'Nombre max d\'utilisateurs par domaine',
+            'FriendlyName' => 'Max users per domain',
             'Type'         => 'text',
             'Size'         => '5',
             'Default'      => '0',
-            'Description'  => '0 = illimité. Peut être utilisé pour créer des forfaits avec limite.',
+            'Description'  => '0 = unlimited. A positive number caps the mailboxes, e.g. to build tiered plans.',
         ],
 
         // ── RÉSILIATION ────────────────────────────────────────────────────────
 
         'configoption8' => [
-            'FriendlyName' => 'Supprimer les données lors de la résiliation',
+            'FriendlyName' => 'Delete data on termination',
             'Type'         => 'yesno',
             'Default'      => 'on',
             'Description'  => implode(' ', [
-                'Si activé : supprime tous les courriels et données du domaine lors de la résiliation.',
-                'Si désactivé : supprime le domaine de SmarterMail mais conserve les fichiers sur disque',
-                '(utile pour archivage manuel ou si vous gérez la rétention des données vous-même).',
+                'If enabled: deletes all of the domain\'s mail and data on termination.',
+                'If disabled: removes the domain from SmarterMail but keeps the files on disk',
+                '(useful for manual archival or if you manage data retention yourself).',
             ]),
         ],
 
@@ -303,47 +304,47 @@ function smartermail_ConfigOptions(): array
         // SmarterMail (Admin → Configuration → Password Requirements).
 
         'configoption9' => [
-            'FriendlyName' => 'Longueur minimale du mot de passe',
+            'FriendlyName' => 'Minimum password length',
             'Type'         => 'text',
             'Size'         => '3',
             'Default'      => '8',
-            'Description'  => 'Nombre minimal de caractères. Doit correspondre à la configuration SmarterMail.',
+            'Description'  => 'Minimum number of characters. Must match the SmarterMail configuration.',
         ],
 
         'configoption10' => [
-            'FriendlyName' => 'Exiger une lettre majuscule',
+            'FriendlyName' => 'Require an uppercase letter',
             'Type'         => 'yesno',
             'Default'      => 'on',
-            'Description'  => 'Le mot de passe doit contenir au moins une lettre majuscule (A-Z).',
+            'Description'  => 'The password must contain at least one uppercase letter (A-Z).',
         ],
 
         'configoption11' => [
-            'FriendlyName' => 'Exiger un chiffre',
+            'FriendlyName' => 'Require a digit',
             'Type'         => 'yesno',
             'Default'      => 'on',
-            'Description'  => 'Le mot de passe doit contenir au moins un chiffre (0-9).',
+            'Description'  => 'The password must contain at least one digit (0-9).',
         ],
 
         'configoption12' => [
-            'FriendlyName' => 'Exiger un caractère spécial',
+            'FriendlyName' => 'Require a special character',
             'Type'         => 'yesno',
             'Default'      => 'on',
-            'Description'  => 'Le mot de passe doit contenir au moins un caractère spécial (!@#$%^&*-_=+).',
+            'Description'  => 'The password must contain at least one special character (!@#$%^&*-_=+).',
         ],
 
         // ── ENREGISTREMENTS DNS ───────────────────────────────────────────────
 
         'configoption13' => [
-            'FriendlyName' => 'Mécanisme SPF principal',
+            'FriendlyName' => 'Primary SPF mechanism',
             'Type'         => 'text',
             'Size'         => '60',
             'Default'      => 'include:mail.example.com',
             'Description'  => implode(' ', [
-                'Mécanisme SPF principal que le client doit ajouter dans son DNS',
-                '(ex: include:mail.example.com ou ip4:1.2.3.4).',
-                'C\'est ce mécanisme qui est affiché et recommandé dans le guide DNS',
-                'de l\'espace client. Voir configoption18 pour les mécanismes',
-                'secondaires acceptés en validation.',
+                'Primary SPF mechanism the customer should add to their DNS',
+                '(e.g. include:mail.example.com or ip4:1.2.3.4).',
+                'This is the mechanism shown and recommended in the client area',
+                'DNS guide. See "Secondary SPF mechanisms" for additional',
+                'mechanisms accepted during validation.',
             ]),
         ],
 
@@ -359,26 +360,26 @@ function smartermail_ConfigOptions(): array
         // La facturation reste gérée par les prix configoption2/3/4.
 
         'configoption14' => [
-            'FriendlyName' => 'Proposer ActiveSync (EAS) aux clients',
+            'FriendlyName' => 'Offer ActiveSync (EAS) to customers',
             'Type'         => 'yesno',
             'Default'      => 'on',
             'Description'  => implode(' ', [
-                'Si activé : les clients voient et peuvent activer l\'option ActiveSync (EAS)',
-                'dans leur espace client lors de la création ou modification d\'une adresse courriel.',
-                'Si désactivé : l\'option est masquée — seul l\'administrateur peut activer EAS',
-                'depuis SmarterMail ou via l\'admin WHMCS.',
+                'If enabled: customers see and can enable the ActiveSync (EAS) option',
+                'in their client area when creating or editing a mailbox.',
+                'If disabled: the option is hidden — only an administrator can enable EAS',
+                'from SmarterMail or the WHMCS admin. Independent of the EAS price.',
             ]),
         ],
 
         'configoption15' => [
-            'FriendlyName' => 'Proposer MAPI/Exchange aux clients',
+            'FriendlyName' => 'Offer MAPI/Exchange to customers',
             'Type'         => 'yesno',
             'Default'      => 'on',
             'Description'  => implode(' ', [
-                'Si activé : les clients voient et peuvent activer l\'option MAPI/Exchange',
-                'dans leur espace client lors de la création ou modification d\'une adresse courriel.',
-                'Si désactivé : l\'option est masquée — seul l\'administrateur peut activer MAPI',
-                'depuis SmarterMail ou via l\'admin WHMCS.',
+                'If enabled: customers see and can enable the MAPI/Exchange option',
+                'in their client area when creating or editing a mailbox.',
+                'If disabled: the option is hidden — only an administrator can enable MAPI',
+                'from SmarterMail or the WHMCS admin. Independent of the MAPI price.',
             ]),
         ],
 
@@ -394,14 +395,14 @@ function smartermail_ConfigOptions(): array
         //     facture avec la plage de dates (Actif du jj-mmm au jj-mmm)
         //   - Valeur 0 → désactivé → facturation live (état au moment de la facture)
         'configoption16' => [
-            'FriendlyName' => 'Seuil de facturation EAS/MAPI (jours)',
+            'FriendlyName' => 'EAS/MAPI billing threshold (days)',
             'Type'         => 'text',
             'Size'         => '5',
             'Default'      => '1',
             'Description'  => implode(' ', [
-                'Jours cumulatifs d\'activation minimum pour qu\'EAS ou MAPI soit facturé.',
-                'Défaut : 1 jour. Exemple : 1 = si actif ≥ 24h cumulatif dans la période → facturé.',
-                'Mettre 0 pour revenir à la facturation par état en temps réel.',
+                'Minimum cumulative days a protocol must be enabled within the billing period for EAS or MAPI to be billed.',
+                'Default: 1 day. Example: 1 = enabled ≥ 24h cumulative in the period → billed.',
+                'Set to 0 to bill on the live state at invoice time.',
             ]),
         ],
 
@@ -422,15 +423,15 @@ function smartermail_ConfigOptions(): array
         // SÉCURITÉ : La valeur est castée en (int) et forcée à min 0
         // partout où elle est lue. Aucune valeur négative n'est acceptée.
         'configoption17' => [
-            'FriendlyName' => 'Alias de domaine max',
+            'FriendlyName' => 'Max domain aliases',
             'Type'         => 'text',
             'Size'         => '5',
             'Default'      => '0',
             'Description'  => implode(' ', [
-                'Nombre maximal d\'alias de domaine autorisés.',
-                '0 = fonctionnalité désactivée (le bloc n\'apparaît pas dans l\'espace client).',
-                'Un alias de domaine permet de recevoir les courriels adressés',
-                'à un autre nom de domaine dans les boîtes du domaine principal.',
+                'Maximum number of domain aliases the customer may add from the client area.',
+                '0 = feature disabled (the block does not appear in the client area).',
+                'A domain alias lets the primary domain\'s mailboxes also receive mail',
+                'addressed to another domain name.',
             ]),
         ],
 
@@ -453,16 +454,16 @@ function smartermail_ConfigOptions(): array
         // FORMAT : Séparés par des virgules, espaces optionnels autour
         //   ex: include:old-mail.server.com, ip4:203.0.113.5
         'configoption18' => [
-            'FriendlyName' => 'Mécanismes SPF secondaires',
+            'FriendlyName' => 'Secondary SPF mechanisms',
             'Type'         => 'text',
             'Size'         => '60',
             'Default'      => '',
             'Description'  => implode(' ', [
-                'Mécanismes SPF additionnels acceptés comme valides (séparés par des virgules).',
-                'Le SPF est validé si le mécanisme principal (configoption13) OU un',
-                'de ces mécanismes secondaires est présent dans le DNS du client.',
-                'Seul le mécanisme principal est affiché dans le guide DNS.',
-                'Laisser vide si aucun mécanisme secondaire n\'est nécessaire.',
+                'Additional SPF mechanisms accepted as valid (comma-separated).',
+                'SPF is valid if the primary mechanism OR any',
+                'of these secondary mechanisms is found in the customer\'s DNS.',
+                'Only the primary mechanism is shown in the DNS guide.',
+                'Leave blank if no secondary mechanism is needed (e.g. single sending host).',
             ]),
         ],
 
@@ -478,27 +479,27 @@ function smartermail_ConfigOptions(): array
         // serveur WHMCS). Override possible si le hostname différait pour
         // l'autodiscover (ex: cname dédié comme mail.example.com).
         'configoption19' => [
-            'FriendlyName' => 'Hôte Autodiscover attendu',
+            'FriendlyName' => 'Expected Autodiscover host',
             'Type'         => 'text',
             'Size'         => '40',
             'Default'      => '',
             'Description'  => implode(' ', [
-                'Cible attendue pour l\'enregistrement CNAME ou A',
-                '"autodiscover.{domaine}". Vide = utilise le hostname',
-                'du serveur WHMCS (champ "Hostname" de tblservers).',
-                'Ex: mail.example.com',
+                'Expected target of the CNAME or A record',
+                '"autodiscover.{domain}". Blank = uses the hostname',
+                'of the WHMCS server ("Hostname" field of tblservers).',
+                'E.g. mail.example.com',
             ]),
         ],
         'configoption20' => [
-            'FriendlyName' => 'Cible SRV Autodiscover',
+            'FriendlyName' => 'Autodiscover SRV target',
             'Type'         => 'text',
             'Size'         => '40',
             'Default'      => '',
             'Description'  => implode(' ', [
-                'Cible attendue pour l\'enregistrement SRV',
-                '"_autodiscover._tcp.{domaine}" (port 443 forcé).',
-                'Vide = utilise le hostname du serveur WHMCS.',
-                'Ex: mail.example.com',
+                'Expected target of the SRV record',
+                '"_autodiscover._tcp.{domain}" (port 443 is forced).',
+                'Blank = uses the WHMCS server hostname.',
+                'E.g. mail.example.com',
             ]),
         ],
 
@@ -512,35 +513,35 @@ function smartermail_ConfigOptions(): array
         //                  par défaut dans la modale "Générateur DMARC".
         // configoption23 : politique DMARC suggérée par défaut.
         'configoption21' => [
-            'FriendlyName' => 'Vérifier DMARC',
+            'FriendlyName' => 'Check DMARC',
             'Type'         => 'yesno',
             'Description'  => implode(' ', [
-                'Affiche la mini-carte DMARC et vérifie l\'enregistrement',
-                'TXT _dmarc.{domaine}. Désactiver pour les produits où',
-                'la conformité DMARC n\'est pas dans le périmètre.',
+                'Shows the DMARC mini-card and checks the',
+                '_dmarc.{domain} TXT record. Turn off for products where',
+                'DMARC compliance is out of scope.',
             ]),
         ],
         'configoption22' => [
-            'FriendlyName' => 'RUA DMARC suggéré',
+            'FriendlyName' => 'Suggested DMARC RUA',
             'Type'         => 'text',
             'Size'         => '60',
             'Default'      => '',
             'Description'  => implode(' ', [
-                'Adresse pré-remplie dans le champ "Send Aggregate Reports To"',
-                'du Générateur DMARC. Le client peut la modifier avant copie.',
-                'Ex: dmarc-reports@example.com',
+                'Address pre-filled in the "Send Aggregate Reports To" field',
+                'of the DMARC generator. The customer can edit it before copying.',
+                'E.g. dmarc-reports@example.com',
             ]),
         ],
         'configoption23' => [
-            'FriendlyName' => 'Politique DMARC suggérée',
+            'FriendlyName' => 'Suggested DMARC policy',
             'Type'         => 'dropdown',
             'Options'      => 'none,quarantine,reject',
             'Default'      => 'none',
             'Description'  => implode(' ', [
-                'Politique pré-sélectionnée dans le Générateur DMARC.',
-                '"none" est le plus sûr pour démarrer (mode observation),',
-                '"quarantine" envoie en spam les courriels suspects,',
-                '"reject" les bloque complètement.',
+                'Policy pre-selected in the DMARC generator.',
+                '"none" is the safest to start with (observation only),',
+                '"quarantine" sends suspicious mail to spam,',
+                '"reject" blocks it outright.',
             ]),
         ],
 
@@ -552,14 +553,14 @@ function smartermail_ConfigOptions(): array
         // en cas d'absence de table / d'erreur, seule l'option héritée s'affiche
         // (la page de configuration produit ne casse jamais).
         'configoption24' => [
-            'FriendlyName' => 'Forfait (prioritaire sur les options ci-dessus)',
+            'FriendlyName' => 'Plan (overrides the options above)',
             'Type'         => 'dropdown',
             'Options'      => _sm_configOptionPackageChoices(),
             'Default'      => '',
             'Description'  => implode(' ', [
-                'Sélectionnez un forfait créé dans l\'addon « SmarterMail — Forfaits ».',
-                'Un forfait remplace TOUTES les options individuelles ci-dessus.',
-                'Laisser « (Hérité) » pour continuer d\'utiliser ces options.',
+                'Select a plan created in the "SmarterMail — Plans" addon.',
+                'A plan replaces ALL the individual options above.',
+                'Leave "(Legacy — options above)" to keep using these options.',
             ]),
         ],
     ];
@@ -595,6 +596,10 @@ function smartermail_ConfigOptions(): array
  * ─────────────────────────────────────────────────────────────────────────────
  *  ORDRE DE RÉSOLUTION DE LA LANGUE
  * ─────────────────────────────────────────────────────────────────────────────
+ *  0. Contexte administrateur — admin WHMCS (ADMINAREA) ou cron (CLI) :
+ *     toujours 'english', quelle que soit la langue du client du service.
+ *     L'admin est en anglais seulement ; l'espace client reste bilingue.
+ *
  *  1. $_SESSION['Language'] — langue sélectionnée par le sélecteur de langue
  *     du portail client WHMCS. C'est la source la plus fiable car elle reflète
  *     le choix actif de la session, même si le client n'a pas de préférence
@@ -647,11 +652,22 @@ function _sm_lang(array $params): array
     // L'ancien opérateur ?? ne capturait que null, pas les chaînes vides.
     $rawLanguage = '';
 
+    // Source 0 — Contexte administrateur : toujours l'anglais.
+    // Tout ce que voit un administrateur est en anglais (décision produit).
+    // Les commandes du module lancées depuis l'admin WHMCS (Create, Suspend,
+    // Terminate, ChangePackage, ChangePassword, TestConnection, boutons
+    // personnalisés) et par le cron (CLI) ne doivent donc PAS retourner leurs
+    // messages dans la langue du client du service. L'espace client, lui,
+    // reste bilingue : les sources 1 à 3 ci-dessous ne changent pas.
+    if (defined('ADMINAREA') || PHP_SAPI === 'cli') {
+        $rawLanguage = 'english';
+    }
+
     // Source 1 — Sélecteur de langue actif dans la session du portail client.
     // WHMCS stocke la langue choisie via le sélecteur dans $_SESSION['Language'].
     // C'est la source la plus fiable pour l'espace client car elle reflète
     // le choix effectif de navigation, indépendamment du profil enregistré.
-    if (!empty($_SESSION['Language'])) {
+    if (empty($rawLanguage) && !empty($_SESSION['Language'])) {
         $rawLanguage = $_SESSION['Language'];
     }
 
@@ -793,8 +809,8 @@ function _sm_checkCsrf(): bool
             // tronquée pour distinguer les cas (token absent vs non-match).
             if (function_exists('logActivity')) {
                 $got = (string) ($_POST['token'] ?? $_GET['token'] ?? '');
-                logActivity('SmarterMail CSRF refusé (check_token) : '
-                    . 'reçu=' . ($got === '' ? 'VIDE' : substr($got, 0, 8) . '...')
+                logActivity('SmarterMail CSRF rejected (check_token): '
+                    . 'received=' . ($got === '' ? 'EMPTY' : substr($got, 0, 8) . '...')
                     . ' err=' . $e->getMessage());
             }
             return false;
@@ -807,9 +823,9 @@ function _sm_checkCsrf(): bool
     if ($expected === '' || $got === '') return false;
     $ok = hash_equals($expected, $got);
     if (!$ok && function_exists('logActivity')) {
-        logActivity('SmarterMail CSRF refusé (manuel) : '
-            . 'reçu=' . substr($got, 0, 8) . '...'
-            . ' attendu=' . substr($expected, 0, 8) . '...');
+        logActivity('SmarterMail CSRF rejected (manual): '
+            . 'received=' . substr($got, 0, 8) . '...'
+            . ' expected=' . substr($expected, 0, 8) . '...');
     }
     return $ok;
 }
@@ -1025,7 +1041,7 @@ function _sm_validatePasswordCore(string $password, string $username, string $do
  * @param string $fallback Message par défaut si $resp['error'] est vide
  * @return string          Message d'erreur lisible
  */
-function _sm_apiError(array $resp, string $fallback = 'Une erreur est survenue.'): string
+function _sm_apiError(array $resp, string $fallback = 'An error occurred.'): string
 {
     return $resp['error'] ?? $fallback;
 }
@@ -1058,9 +1074,9 @@ function _sm_initApi(array $params): array
 
     if (!$saToken) {
         // Journaliser l'erreur technique pour l'admin — le message client reste générique
-        logActivity('SmarterMail [initApi] Échec connexion SA'
-            . ' | serveur: ' . ($params['serverhostname'] ?? '')
-            . ' | domaine: ' . ($params['domain'] ?? ''));
+        logActivity('SmarterMail [initApi] SA login failed'
+            . ' | server: ' . ($params['serverhostname'] ?? '')
+            . ' | domain: ' . ($params['domain'] ?? ''));
         return ['error' => (_sm_lang($params)['err_server_connect'] ?? 'Le service courriel est temporairement indisponible.')];
     }
 
@@ -1116,9 +1132,9 @@ function _sm_initDomainAdmin(array $params): array
     $saToken = $api->loginSysAdminFromParams($params);
     if (!$saToken) {
         // Journaliser l'erreur technique pour l'admin — le message client reste générique
-        logActivity('SmarterMail [initDA] Échec connexion SA'
-            . ' | serveur: ' . ($params['serverhostname'] ?? '')
-            . ' | domaine: ' . $domain);
+        logActivity('SmarterMail [initDA] SA login failed'
+            . ' | server: ' . ($params['serverhostname'] ?? '')
+            . ' | domain: ' . $domain);
         return ['error' => (_sm_lang($params)['err_server_connect'] ?? 'Le service courriel est temporairement indisponible.')];
     }
 
@@ -1162,12 +1178,12 @@ function _sm_initDomainAdmin(array $params): array
 
             // Journal ADMIN : la réponse d'authentification complète (sans aucun
             // secret) est le seul moyen de trancher entre les causes possibles.
-            logActivity('SmarterMail [initDA] Jeton inutilisable pour ' . $domain
+            logActivity('SmarterMail [initDA] Unusable token for ' . $domain
                 . ' | user=' . $daUser
-                . ' | sonde: HTTP ' . ($scope['code'] ?? '?')
+                . ' | probe: HTTP ' . ($scope['code'] ?? '?')
                 . ' — ' . ($scope['error'] ?? 'ok')
-                . ' | domaine du jeton: ' . ($scope['domain'] ?? 'inconnu')
-                . ' | réponse auth: ' . json_encode(
+                . ' | token domain: ' . ($scope['domain'] ?? 'unknown')
+                . ' | auth response: ' . json_encode(
                     $directResult['authDiag'] ?? [],
                     JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
                 ));
@@ -1178,11 +1194,11 @@ function _sm_initDomainAdmin(array $params): array
             // « temporairement indisponible / réessayez plus tard » — attendre
             // ne règle rien et le client n'ouvre alors aucun ticket.
             if (!empty($scope['authStep'])) {
-                logActivity('SmarterMail [initDA] ⚠ ACTION REQUISE sur le compte « ' . $daUser
-                    . '@' . $domain . ' » dans SmarterMail : le serveur impose une étape avant'
-                    . ' tout accès API (mot de passe ne respectant plus la politique de mots de'
-                    . ' passe, ou double authentification à compléter). Corriger le mot de passe'
-                    . ' dans SmarterMail PUIS le refléter dans le service WHMCS.');
+                logActivity('SmarterMail [initDA] ⚠ ACTION REQUIRED on account "' . $daUser
+                    . '@' . $domain . '" in SmarterMail: the server requires a step before'
+                    . ' any API access (password no longer meets the password'
+                    . ' policy, or two-factor authentication to complete). Fix the password'
+                    . ' in SmarterMail THEN mirror it in the WHMCS service.');
 
                 return [
                     'error'  => (_sm_lang($params)['err_auth_step_required']
@@ -1194,11 +1210,11 @@ function _sm_initDomainAdmin(array $params): array
             // Autre cause (jeton d'un autre domaine, droits manquants) : plutôt
             // que d'afficher un espace client vide, on bascule sur
             // l'impersonification SA (plus bas), qui fournit un vrai token de domaine.
-            logActivity('SmarterMail [initDA] → bascule sur l\'impersonification SA pour ' . $domain
-                . '. Vérifiez que le service WHMCS utilise bien l\'ADMINISTRATEUR DU DOMAINE.');
+            logActivity('SmarterMail [initDA] → falling back to SA impersonation for ' . $domain
+                . '. Check that the WHMCS service really uses the DOMAIN ADMINISTRATOR.');
         } else {
             // Échec : les credentials WHMCS ne correspondent pas à SmarterMail.
-            logActivity('SmarterMail [initDA] Credentials DA invalides pour '
+            logActivity('SmarterMail [initDA] Invalid DA credentials for '
                 . $domain . ' | user=' . $daUser
                 . ' | attempts=' . json_encode($directResult['attemptLog']));
 
@@ -1246,14 +1262,14 @@ function _sm_initDomainAdmin(array $params): array
         $saAuthStep = SmarterMailApi::isAuthStepRefusal($code, $apiError);
 
         $hint = match (true) {
-            $saAuthStep   => 'ACTION REQUISE sur le compte SysAdmin configuré dans le serveur WHMCS :'
-                             . ' SmarterMail impose une étape avant tout accès API (mot de passe ne'
-                             . ' respectant plus la politique de mots de passe, ou double'
-                             . ' authentification). TOUS les domaines de ce serveur sont affectés.',
-            $code === 401 => 'Jeton SA invalide ou expiré.',
-            $code === 403 => 'Le compte SA n\'a pas les droits d\'impersonification.',
-            $code === 0   => 'Serveur SmarterMail injoignable (erreur réseau/DNS/SSL).',
-            default       => sprintf('Erreur API HTTP %d.', $code),
+            $saAuthStep   => 'ACTION REQUIRED on the SysAdmin account configured in the WHMCS server:'
+                             . ' SmarterMail requires a step before any API access (password no'
+                             . ' longer meets the password policy, or two-factor'
+                             . ' authentication). ALL domains on this server are affected.',
+            $code === 401 => 'SA token invalid or expired.',
+            $code === 403 => 'The SA account lacks impersonation rights.',
+            $code === 0   => 'SmarterMail server unreachable (network/DNS/SSL error).',
+            default       => sprintf('API error HTTP %d.', $code),
         };
 
         // Journaliser les détails techniques pour l'admin — le client ne voit
@@ -1326,18 +1342,18 @@ function _sm_buildWebmailSsoUrl(array $params, string $targetUser = '', string $
         : strtolower(trim((string) ($params['username'] ?? '')));
 
     if ($domain === '' || $saToken === '' || $username === '') {
-        logActivity('SmarterMail [webmail-sso] Paramètres insuffisants'
-            . ' | domaine: ' . $domain
-            . ' | user: ' . ($username !== '' ? $username : '(vide)')
-            . ' | saToken: ' . ($saToken !== '' ? 'présent' : 'absent'));
+        logActivity('SmarterMail [webmail-sso] Insufficient parameters'
+            . ' | domain: ' . $domain
+            . ' | user: ' . ($username !== '' ? $username : '(empty)')
+            . ' | saToken: ' . ($saToken !== '' ? 'present' : 'missing'));
         return ['error' => $l['err_webmail_sso']
             ?? ($l['err_server_connect'] ?? 'La connexion automatique au webmail a échoué.')];
     }
 
     $url = $init['api']->getAutoLoginUrl($username, $domain, $saToken, $redirect);
     if ($url === '') {
-        logActivity('SmarterMail [webmail-sso] Échec getAutoLoginUrl'
-            . ' | domaine: ' . $domain . ' | user: ' . $username);
+        logActivity('SmarterMail [webmail-sso] getAutoLoginUrl failed'
+            . ' | domain: ' . $domain . ' | user: ' . $username);
         return ['error' => $l['err_webmail_sso']
             ?? ($l['err_server_connect'] ?? 'La connexion automatique au webmail a échoué.')];
     }
@@ -1474,8 +1490,8 @@ function _sm_enableOrRolloverDkim(SmarterMailApi $api, string $daToken, string $
     if ($activeKey !== '' && $activeSelector !== '') {
         // ── Clé ACTIVE confirmée ─────────────────────────────────────────
         // EnableDkim a activé ou réactivé une clé existante.
-        logActivity('SmarterMail [DKIM] Clé active confirmée pour ' . $domain
-            . ' | sélecteur : ' . $activeSelector . ' — EnableDkim OK.');
+        logActivity('SmarterMail [DKIM] Active key confirmed for ' . $domain
+            . ' | selector: ' . $activeSelector . ' — EnableDkim OK.');
         return [
             'success'   => true,
             'rollover'  => false,
@@ -1489,8 +1505,8 @@ function _sm_enableOrRolloverDkim(SmarterMailApi $api, string $daToken, string $
         // EnableDkim a créé une clé initiale mais elle est en attente de
         // validation DNS. Pas besoin de rollover — la clé existe, le client
         // doit simplement ajouter l'enregistrement DNS.
-        logActivity('SmarterMail [DKIM] Clé pending confirmée pour ' . $domain
-            . ' | sélecteur : ' . $pendingSelector . ' — EnableDkim a créé une clé pending.');
+        logActivity('SmarterMail [DKIM] Pending key confirmed for ' . $domain
+            . ' | selector: ' . $pendingSelector . ' — EnableDkim created a pending key.');
         return [
             'success'   => true,
             'rollover'  => false,   // EnableDkim a fonctionné (clé pending = normal)
@@ -1509,8 +1525,8 @@ function _sm_enableOrRolloverDkim(SmarterMailApi $api, string $daToken, string $
     //   → Plus sécurisée que 1024 sans impact sur les performances de signature.
     //   → 4096 bits peut causer des problèmes de fragmentation UDP des réponses
     //     DNS et des incompatibilités avec certains serveurs de réception.
-    logActivity('SmarterMail [DKIM] Aucune clé détectée après EnableDkim pour '
-        . $domain . ' — tentative via CreateDkimRollover (2048 bits).');
+    logActivity('SmarterMail [DKIM] No key detected after EnableDkim for '
+        . $domain . ' — trying CreateDkimRollover (2048 bits).');
 
     $rolloverResp = $api->createDkimRollover($daToken, 2048);
 
@@ -1518,13 +1534,13 @@ function _sm_enableOrRolloverDkim(SmarterMailApi $api, string $daToken, string $
         // Les deux approches ont échoué — rien de plus à tenter.
         // Le domaine est fonctionnel sans DKIM ; l'admin doit investiguer
         // manuellement dans la console SmarterMail.
-        $rolloverError = $rolloverResp['error'] ?? 'erreur inconnue';
-        logActivity('SmarterMail [DKIM] CreateDkimRollover échoué pour ' . $domain
-            . ' (' . $rolloverError . ') — DKIM non activé, intervention manuelle requise.');
+        $rolloverError = $rolloverResp['error'] ?? 'unknown error';
+        logActivity('SmarterMail [DKIM] CreateDkimRollover failed for ' . $domain
+            . ' (' . $rolloverError . ') — DKIM not enabled, manual intervention required.');
         return [
             'success'  => false,
             'rollover' => true,   // Indique qu'on a TENTÉ le rollover (pour les logs)
-            'error'    => 'EnableDkim sans effet + CreateDkimRollover : ' . $rolloverError,
+            'error'    => 'EnableDkim had no effect + CreateDkimRollover: ' . $rolloverError,
         ];
     }
 
@@ -1541,9 +1557,9 @@ function _sm_enableOrRolloverDkim(SmarterMailApi $api, string $daToken, string $
     $rolloverKey   = trim((string) ($data['publicKey'] ?? ''));
     $rolloverSel   = trim((string) ($data['selector']  ?? ''));
 
-    logActivity('SmarterMail [DKIM] CreateDkimRollover réussi pour ' . $domain
-        . ' | sélecteur : ' . ($rolloverSel ?: 'inconnu')
-        . ' — Clé en attente de validation DNS (pending).');
+    logActivity('SmarterMail [DKIM] CreateDkimRollover succeeded for ' . $domain
+        . ' | selector: ' . ($rolloverSel ?: 'unknown')
+        . ' — Key awaiting DNS validation (pending).');
 
     return [
         'success'   => true,
@@ -1646,7 +1662,7 @@ function smartermail_CreateAccount(array $params): string
         $adminUser = _sm_randomUsername(10);
         $adminPass = _sm_randomPassword(24);
         $credentialsUpdated = true;
-        logActivity('SmarterMail [CreateAccount] Credentials générés automatiquement pour ' . $domain);
+        logActivity('SmarterMail [CreateAccount] Credentials generated automatically for ' . $domain);
 
     } else {
         // ── Cas A : les deux champs sont présents — vérifier la solidité ──
@@ -1657,8 +1673,8 @@ function smartermail_CreateAccount(array $params): string
             $oldUser   = $adminUser;
             $adminUser = _sm_randomUsername(10);
             $credentialsUpdated = true;
-            logActivity('SmarterMail [CreateAccount] Username trop court ('
-                . strlen($oldUser) . ' chars) remplacé par username généré (10 chars) pour ' . $domain);
+            logActivity('SmarterMail [CreateAccount] Username too short ('
+                . strlen($oldUser) . ' chars) replaced with a generated username (10 chars) for ' . $domain);
         }
 
         // Vérification du password : tous les critères de sécurité
@@ -1670,8 +1686,8 @@ function smartermail_CreateAccount(array $params): string
             // Le nouveau password passe forcément la validation (générateur garanti)
             $adminPass = _sm_randomPassword(24);
             $credentialsUpdated = true;
-            logActivity('SmarterMail [CreateAccount] Password ne respectait pas les critères ('
-                . $pwdError . ') — remplacé par password généré pour ' . $domain);
+            logActivity('SmarterMail [CreateAccount] Password did not meet the requirements ('
+                . $pwdError . ') — replaced with a generated password for ' . $domain);
         }
     }
 
@@ -1748,7 +1764,7 @@ function smartermail_CreateAccount(array $params): string
             // Vérification de sécurité : on s'assure que l'ID de service est valide
             // et que la ligne existe avant d'écrire — évite un UPDATE sans WHERE cible.
             if ($sid <= 0) {
-                throw new \RuntimeException('Service ID invalide : ' . $params['serviceid']);
+                throw new \RuntimeException('Invalid service ID: ' . $params['serviceid']);
             }
 
             // Chiffrer le mot de passe via la fonction globale WHMCS avant stockage.
@@ -1765,20 +1781,20 @@ function smartermail_CreateAccount(array $params): string
 
             // $updated = nombre de lignes affectées (0 si l'ID n'existe pas)
             if ($updated === 0) {
-                logActivity('SmarterMail [CreateAccount] ATTENTION : aucune ligne mise à jour '
-                    . 'dans tblhosting pour serviceid=' . $sid . ' (domaine: ' . $domain . '). '
-                    . 'Le service existe-t-il encore dans WHMCS ?');
+                logActivity('SmarterMail [CreateAccount] WARNING: no row updated '
+                    . 'in tblhosting for serviceid=' . $sid . ' (domain: ' . $domain . '). '
+                    . 'Does the service still exist in WHMCS?');
             } else {
-                logActivity('SmarterMail [CreateAccount] Credentials mis à jour dans tblhosting '
-                    . 'pour ' . $domain . ' (serviceid=' . $sid . ').');
+                logActivity('SmarterMail [CreateAccount] Credentials updated in tblhosting '
+                    . 'for ' . $domain . ' (serviceid=' . $sid . ').');
             }
 
         } catch (\Throwable $e) {
             // Non bloquant — le domaine est créé dans SmarterMail mais WHMCS
             // affichera encore les anciennes valeurs. L'admin peut corriger manuellement
             // depuis Admin → Services → [Service] → Module Settings.
-            logActivity('SmarterMail [CreateAccount] Impossible de sauvegarder les credentials '
-                . 'pour ' . $domain . ' : ' . $e->getMessage());
+            logActivity('SmarterMail [CreateAccount] Unable to save the credentials '
+                . 'for ' . $domain . ': ' . $e->getMessage());
         }
     }
 
@@ -1849,8 +1865,8 @@ function smartermail_CreateAccount(array $params): string
     } else {
         // Token DA impossible à obtenir — DKIM ignoré (domaine fonctionnel sans DKIM).
         // Le client pourra activer DKIM depuis l'espace client après provisionnement.
-        logActivity('SmarterMail [CreateAccount] Token DA indisponible pour DKIM sur '
-            . $domain . ' (HTTP ' . $daResult['code'] . ') — DKIM ignoré.');
+        logActivity('SmarterMail [CreateAccount] DA token unavailable for DKIM on '
+            . $domain . ' (HTTP ' . $daResult['code'] . ') — DKIM skipped.');
     }
 
     return 'success';
@@ -1946,8 +1962,8 @@ function smartermail_TerminateAccount(array $params): string
     // Toute autre erreur (réseau, permissions…) reste bloquante pour permettre un essai.
     if (!$resp['success']) {
         if ((int) ($resp['code'] ?? 0) === 404) {
-            logActivity('SmarterMail [TerminateAccount] Domaine « ' . $params['domain']
-                . ' » déjà absent de SmarterMail (404) — résiliation traitée comme idempotente.');
+            logActivity('SmarterMail [TerminateAccount] Domain "' . $params['domain']
+                . '" already absent from SmarterMail (404) — termination treated as idempotent.');
         } else {
             // err_terminate : %s = message d'erreur brut de l'API SmarterMail
             return sprintf(
@@ -1981,7 +1997,7 @@ function smartermail_TerminateAccount(array $params): string
         $purged = _sm_purgeDnsCacheForDomain((string) ($params['domain'] ?? ''));
         if ($purged > 0) {
             logActivity(sprintf(
-                'SmarterMail TerminateAccount [dns-cache] %d entrée(s) DNS purgée(s) pour le domaine %s.',
+                'SmarterMail TerminateAccount [dns-cache] %d DNS cache entry(ies) purged for domain %s.',
                 $purged,
                 $params['domain'] ?? '?'
             ));
@@ -2057,8 +2073,8 @@ function smartermail_ChangePassword(array $params): string
     $validationError = _sm_validateAdminPassword($password, $username, $domain, $params);
     if ($validationError !== null) {
         // Journaliser la tentative sans révéler le mot de passe en clair
-        logActivity('SmarterMail [ChangePassword] Mot de passe refusé pour '
-            . $username . '@' . $domain . ' — critère: ' . $validationError);
+        logActivity('SmarterMail [ChangePassword] Password rejected for '
+            . $username . '@' . $domain . ' — rule: ' . $validationError);
         return $validationError;
     }
 
@@ -2125,9 +2141,9 @@ function smartermail_UsageUpdate(array $params): array
     $domain = trim((string) ($params['domain'] ?? ''));
     if ($domain === '') {
         logActivity(
-            'SmarterMail UsageUpdate ignoré — domaine manquant pour le service #'
+            'SmarterMail UsageUpdate skipped — missing domain for service #'
             . ($params['serviceid'] ?? '?')
-            . '. Le service est peut-être en attente de provisionnement.'
+            . '. The service may be awaiting provisioning.'
         );
         return [
             'diskusage'  => 0,
@@ -2150,10 +2166,10 @@ function smartermail_UsageUpdate(array $params): array
     // la dernière valeur diskusage connue au lieu d'écrire 0 (évite la sous-facturation
     // d'affichage et signale une désynchronisation SM↔WHMCS que l'admin peut traiter).
     if ($usageGB < 0) {
-        logActivity('SmarterMail UsageUpdate : données disque indisponibles pour « '
-            . $domain . ' » (service #' . ($params['serviceid'] ?? '?')
-            . ') — dernière valeur conservée. Domaine absent de SmarterMail ou API injoignable ?');
-        return ['error' => 'Données disque indisponibles pour ' . $domain];
+        logActivity('SmarterMail UsageUpdate: disk data unavailable for "'
+            . $domain . '" (service #' . ($params['serviceid'] ?? '?')
+            . ') — last value kept. Domain missing from SmarterMail or API unreachable?');
+        return ['error' => 'Disk data unavailable for ' . $domain];
     }
 
     $usageMB = round($usageGB * 1024, 2);
@@ -2198,8 +2214,8 @@ function smartermail_ChangePackage(array $params): string
     $domain  = strtolower(trim((string) ($params['domain'] ?? '')));
 
     if ($domain === '' || $saToken === '') {
-        logActivity('SmarterMail [ChangePackage] Contexte insuffisant (domaine/token SA) '
-            . 'pour le service #' . ($params['serviceid'] ?? '?'));
+        logActivity('SmarterMail [ChangePackage] Insufficient context (domain/SA token) '
+            . 'for service #' . ($params['serviceid'] ?? '?'));
         return _sm_lang($params)['err_server_connect']
             ?? 'Le service courriel est temporairement indisponible.';
     }
@@ -2222,7 +2238,7 @@ function smartermail_ChangePackage(array $params): string
         if ($currentGB > (float) $psettings['quota_gb']) {
             $l = _sm_lang($params);
             logActivity(sprintf(
-                'SmarterMail [ChangePackage] REFUS service #%s (%s) : quota block %d Go < usage %.2f Go.',
+                'SmarterMail [ChangePackage] REFUSED service #%s (%s): block quota %d GB < usage %.2f GB.',
                 $params['serviceid'] ?? '?', $domain, (int) $psettings['quota_gb'], $currentGB
             ));
             return sprintf(
@@ -2243,8 +2259,8 @@ function smartermail_ChangePackage(array $params): string
     ], $saToken);
 
     if (!($resp['success'] ?? false)) {
-        logActivity('SmarterMail [ChangePackage] setDomainSettings échec pour ' . $domain
-            . ' : ' . _sm_apiError($resp));
+        logActivity('SmarterMail [ChangePackage] setDomainSettings failed for ' . $domain
+            . ': ' . _sm_apiError($resp));
         return sprintf(
             _sm_lang($params)['err_change_package'] ?? 'Erreur lors de l\'application du nouveau forfait : %s',
             _sm_apiError($resp)
@@ -2252,9 +2268,9 @@ function smartermail_ChangePackage(array $params): string
     }
 
     logActivity(sprintf(
-        'SmarterMail [ChangePackage] service #%s (%s) : limites appliquées — userLimit=%d, maxSize=%s.',
+        'SmarterMail [ChangePackage] service #%s (%s): limits applied — userLimit=%d, maxSize=%s.',
         $params['serviceid'] ?? '?', $domain, $maxUsers,
-        $maxSizeBytes > 0 ? (round($maxSizeBytes / (1024 * 1024 * 1024)) . ' Go (block)') : 'illimité'
+        $maxSizeBytes > 0 ? (round($maxSizeBytes / (1024 * 1024 * 1024)) . ' GB (block)') : 'unlimited'
     ));
     return 'success';
 }
@@ -2858,7 +2874,7 @@ function smartermail_ClientArea(array $params): array
         }
     } catch (\Throwable $e) {
         // Non bloquant — les données de facturation seront vides mais la page s'affiche
-        logActivity('SmarterMail ClientArea [billing] erreur DB : ' . $e->getMessage());
+        logActivity('SmarterMail ClientArea [billing] DB error: ' . $e->getMessage());
     }
 
     // ── Données SmarterMail — chaque appel dans son propre try-catch ──────
@@ -3768,8 +3784,8 @@ function smartermail_toggledkim(array $params): string
 
     if (!in_array($rawAction, $validActions, true)) {
         // Action inconnue : journaliser et refuser sans révéler de détails
-        logActivity('SmarterMail [toggledkim] Action invalide reçue : ' . var_export($rawAction, true)
-            . ' | domaine: ' . $params['domain'] . ' | service: ' . $params['serviceid']);
+        logActivity('SmarterMail [toggledkim] Invalid action received: ' . var_export($rawAction, true)
+            . ' | domain: ' . $params['domain'] . ' | service: ' . $params['serviceid']);
         return $lang['dkim_toggle_invalid_action'] ?? 'Action DKIM invalide.';
     }
 
@@ -3801,15 +3817,15 @@ function smartermail_toggledkim(array $params): string
 
         if (!$dkimResult['success']) {
             // Les deux méthodes ont échoué — informer le client
-            logActivity('SmarterMail [toggledkim] Activation DKIM échouée (enable + rollover) pour '
-                . $domain . ' : ' . ($dkimResult['error'] ?? 'erreur inconnue'));
+            logActivity('SmarterMail [toggledkim] DKIM enable failed (enable + rollover) for '
+                . $domain . ': ' . ($dkimResult['error'] ?? 'unknown error'));
             return $lang['err_dkim_toggle_failed'] ?? 'Impossible de modifier le statut DKIM.';
         }
 
         // Succès — journaliser la méthode utilisée pour traçabilité
         if (!empty($dkimResult['rollover'])) {
-            logActivity('SmarterMail [toggledkim] DKIM activé via rollover pour '
-                . $domain . ' — sélecteur : ' . ($dkimResult['selector'] ?? 'inconnu'));
+            logActivity('SmarterMail [toggledkim] DKIM enabled via rollover for '
+                . $domain . ' — selector: ' . ($dkimResult['selector'] ?? 'unknown'));
         }
 
         return 'success';
@@ -3826,8 +3842,8 @@ function smartermail_toggledkim(array $params): string
         $resp = $api->disableDkim($daToken);
 
         if (!$resp['success']) {
-            logActivity('SmarterMail [toggledkim] Désactivation DKIM échouée pour '
-                . $domain . ' : ' . ($resp['error'] ?? 'erreur inconnue'));
+            logActivity('SmarterMail [toggledkim] DKIM disable failed for '
+                . $domain . ': ' . ($resp['error'] ?? 'unknown error'));
             return $lang['err_dkim_toggle_failed'] ?? 'Impossible de modifier le statut DKIM.';
         }
 
@@ -3897,8 +3913,8 @@ function smartermail_adddomainalias(array $params): string
     $maxAliases = max(0, (int) ($params['configoption17'] ?? 0));
     if ($maxAliases <= 0) {
         // Fonctionnalité désactivée — journaliser la tentative suspecte
-        logActivity('SmarterMail [adddomainalias] Tentative alors que configoption17=0'
-            . ' | domaine: ' . ($params['domain'] ?? '') . ' | service: ' . $params['serviceid']);
+        logActivity('SmarterMail [adddomainalias] Attempt while configoption17=0'
+            . ' | domain: ' . ($params['domain'] ?? '') . ' | service: ' . $params['serviceid']);
         return $lang['err_domain_alias_disabled'] ?? 'Cette fonctionnalité n\'est pas activée.';
     }
 
@@ -3972,17 +3988,17 @@ function smartermail_adddomainalias(array $params): string
     // journal d'activité (404 = route déplacée par une MAJ SmarterMail,
     // 401/403 = privilège d'impersonification désactivé côté serveur).
     $impersonatedToken = null;
-    $impersonationDiag = 'token SA absent';
+    $impersonationDiag = 'SA token missing';
     if ($saToken) {
         $full              = $api->loginDomainAdminFull($saToken, $params['domain']);
         $impersonatedToken = $full['token'] ?? null;
         $impersonationDiag = 'HTTP ' . ($full['code'] ?? '?')
-            . ' — ' . ($full['error'] ?? 'réponse sans impersonateAccessToken');
+            . ' — ' . ($full['error'] ?? 'response without impersonateAccessToken');
     }
 
     if ($impersonatedToken) {
-        logActivity('SmarterMail [adddomainalias] Impersonification SA→DA obtenue via « '
-            . ($full['via'] ?? '?') . ' » pour ' . $params['domain']
+        logActivity('SmarterMail [adddomainalias] SA→DA impersonation obtained via "'
+            . ($full['via'] ?? '?') . '" for ' . $params['domain']
             . ' | service: ' . $params['serviceid']);
     }
 
@@ -3998,9 +4014,9 @@ function smartermail_adddomainalias(array $params): string
     $mxEnforced = ($impersonatedToken === null);
 
     if ($mxEnforced) {
-        logActivity('SmarterMail [adddomainalias] Impersonification SA→DA indisponible ('
-            . $impersonationDiag . ') — repli sur le token DA ; SmarterMail appliquera la '
-            . 'vérification MX. domaine=' . $params['domain']
+        logActivity('SmarterMail [adddomainalias] SA→DA impersonation unavailable ('
+            . $impersonationDiag . ') — falling back to the DA token; SmarterMail will enforce the '
+            . 'MX check. domain=' . $params['domain']
             . ' | service: ' . $params['serviceid']);
     }
 
@@ -4033,12 +4049,12 @@ function smartermail_adddomainalias(array $params): string
         //   401 = token expiré ou permissions insuffisantes
         //   404 = endpoint introuvable (version SmarterMail incompatible)
         //   0   = erreur réseau (timeout, DNS, SSL)
-        logActivity('SmarterMail [adddomainalias] Échec API pour '
+        logActivity('SmarterMail [adddomainalias] API failure for '
             . $params['domain'] . ' | alias=' . $aliasName
-            . ' | vérification MX imposée: ' . ($mxEnforced ? 'oui' : 'non')
+            . ' | MX check enforced: ' . ($mxEnforced ? 'yes' : 'no')
             . ' | HTTP ' . ($resp['code'] ?? '?')
-            . ' | erreur: ' . ($resp['error'] ?? 'inconnue')
-            . ' | réponse: ' . json_encode($resp['data'] ?? null));
+            . ' | error: ' . ($resp['error'] ?? 'unknown')
+            . ' | response: ' . json_encode($resp['data'] ?? null));
 
         // En repli DA, la cause de loin la plus probable est la vérification MX.
         // On donne alors un message ACTIONNABLE plutôt qu'un « contactez le
@@ -4054,8 +4070,8 @@ function smartermail_adddomainalias(array $params): string
     }
 
     // Succès — journaliser l'ajout pour la traçabilité
-    logActivity('SmarterMail [adddomainalias] Alias « ' . $aliasName
-        . ' » ajouté au domaine ' . $params['domain']
+    logActivity('SmarterMail [adddomainalias] Alias "' . $aliasName
+        . '" added to domain ' . $params['domain']
         . ' | service: ' . $params['serviceid']);
 
     return 'success';
@@ -4095,8 +4111,8 @@ function smartermail_deletedomainalias(array $params): string
     // Même logique que pour l'ajout : si configoption17 = 0, refuser.
     $maxAliases = max(0, (int) ($params['configoption17'] ?? 0));
     if ($maxAliases <= 0) {
-        logActivity('SmarterMail [deletedomainalias] Tentative alors que configoption17=0'
-            . ' | domaine: ' . ($params['domain'] ?? '') . ' | service: ' . $params['serviceid']);
+        logActivity('SmarterMail [deletedomainalias] Attempt while configoption17=0'
+            . ' | domain: ' . ($params['domain'] ?? '') . ' | service: ' . $params['serviceid']);
         return $lang['err_domain_alias_disabled'] ?? 'Cette fonctionnalité n\'est pas activée.';
     }
 
@@ -4146,15 +4162,15 @@ function smartermail_deletedomainalias(array $params): string
     $resp = $api->deleteDomainAlias($aliasName, $daToken);
 
     if (!$resp['success']) {
-        logActivity('SmarterMail [deletedomainalias] Échec API pour '
+        logActivity('SmarterMail [deletedomainalias] API failure for '
             . $params['domain'] . ' | alias=' . $aliasName
-            . ' | erreur: ' . ($resp['error'] ?? 'inconnue'));
+            . ' | error: ' . ($resp['error'] ?? 'unknown'));
         return $lang['err_domain_alias_delete_failed'] ?? 'Impossible de supprimer l\'alias de domaine.';
     }
 
     // Succès — journaliser la suppression pour la traçabilité
-    logActivity('SmarterMail [deletedomainalias] Alias « ' . $aliasName
-        . ' » supprimé du domaine ' . $params['domain']
+    logActivity('SmarterMail [deletedomainalias] Alias "' . $aliasName
+        . '" removed from domain ' . $params['domain']
         . ' | service: ' . $params['serviceid']);
 
     return 'success';
@@ -4321,7 +4337,7 @@ function smartermail_createuser(array $params): string
         if (str_contains($msg, 'NAME_IN_USE')) {
             $l = _sm_lang($params); return $l['err_user_exists'] ?? 'Une adresse courriel avec ce nom existe déjà.';
         }
-        logActivity('SmarterMail [createuser] Erreur API pour ' . $username . '@' . $domain . ' : ' . $msg);
+        logActivity('SmarterMail [createuser] API error for ' . $username . '@' . $domain . ': ' . $msg);
         $l = _sm_lang($params); return $l['err_create_failed'] ?? 'Impossible de créer l\'adresse courriel.';
     }
 
@@ -4332,7 +4348,7 @@ function smartermail_createuser(array $params): string
     $aliases = array_filter(array_map('trim', (array) ($_POST['aliases'] ?? [])));
     foreach ($aliases as $aliasName) {
         if (!preg_match('/^[a-z0-9._\-]+$/i', $aliasName)) {
-            logActivity('SmarterMail [createuser] Alias invalide ignoré : ' . $aliasName . ' (domaine: ' . $domain . ')');
+            logActivity('SmarterMail [createuser] Invalid alias skipped: ' . $aliasName . ' (domain: ' . $domain . ')');
             continue;
         }
         $api->createAlias([
@@ -4378,8 +4394,8 @@ function smartermail_createuser(array $params): string
         if (($easResp['success'] ?? false) && $thresholdHours > 0) {
             _sm_recordProtoActivation((int) $params['serviceid'], $email, 'eas', $thresholdHours);
         } elseif (!($easResp['success'] ?? false)) {
-            logActivity('SmarterMail [createuser] Activation EAS NON confirmée pour ' . $email
-                . ' — non facturée : ' . _sm_apiError($easResp));
+            logActivity('SmarterMail [createuser] EAS activation NOT confirmed for ' . $email
+                . ' — not billed: ' . _sm_apiError($easResp));
         }
     }
 
@@ -4399,8 +4415,8 @@ function smartermail_createuser(array $params): string
         if (($mapiResp['success'] ?? false) && $thresholdHours > 0) {
             _sm_recordProtoActivation((int) $params['serviceid'], $email, 'mapi', $thresholdHours);
         } elseif (!($mapiResp['success'] ?? false)) {
-            logActivity('SmarterMail [createuser] Activation MAPI NON confirmée pour ' . $email
-                . ' — non facturée : ' . _sm_apiError($mapiResp));
+            logActivity('SmarterMail [createuser] MAPI activation NOT confirmed for ' . $email
+                . ' — not billed: ' . _sm_apiError($mapiResp));
         }
     }
 
@@ -4429,7 +4445,11 @@ function smartermail_edituserpage(array $params): array
 
     $username = trim($_POST['selectuser'] ?? $_GET['username'] ?? '');
     if ($username === '' || !preg_match('/^[a-z0-9._\-]+$/i', $username)) {
-        return ['templatefile' => 'error', 'vars' => ['error' => 'Utilisateur non spécifié ou invalide.']];
+        // Clé de langue : ce message s'affiche au CLIENT, dans sa langue.
+        $l = _sm_lang($params);
+        return ['templatefile' => 'error', 'vars' => [
+            'error' => $l['err_user_required'] ?? 'User not specified or invalid.',
+        ]];
     }
 
     $api     = $init['api'];
@@ -4661,7 +4681,7 @@ function smartermail_savepassword(array $params): string
 
     $resp = $api->updateUser($email, ['password' => $password], null, $daToken);
     if (!$resp['success']) {
-        logActivity('SmarterMail [savepassword] Erreur pour ' . $email . ' : ' . _sm_apiError($resp));
+        logActivity('SmarterMail [savepassword] Error for ' . $email . ': ' . _sm_apiError($resp));
         $l = _sm_lang($params); return $l['err_pwd_change_failed'] ?? 'Impossible de changer le mot de passe.';
     }
     return 'success';
@@ -4999,10 +5019,10 @@ function smartermail_saveautoresponder(array $params): string
 
     if (!($resp['success'] ?? false)) {
         if (($resp['error'] ?? '') === 'USER_TOKEN_UNAVAILABLE') {
-            logActivity('SmarterMail [saveautoresponder] Token utilisateur indisponible pour ' . $username . '@' . $domain);
+            logActivity('SmarterMail [saveautoresponder] User token unavailable for ' . $username . '@' . $domain);
             return $l['ar_err_token'] ?? 'Le répondeur automatique n\'est pas accessible pour cette boîte actuellement.';
         }
-        logActivity('SmarterMail [saveautoresponder] Échec pour ' . $username . '@' . $domain . ' : ' . _sm_apiError($resp));
+        logActivity('SmarterMail [saveautoresponder] Failure for ' . $username . '@' . $domain . ': ' . _sm_apiError($resp));
         return $l['ar_err_save'] ?? 'Impossible d\'enregistrer le répondeur automatique.';
     }
     return 'success';
@@ -5066,7 +5086,7 @@ function smartermail_saveuser(array $params): string
 
     $resp = $api->updateUser($email, $userData, null, $daToken);
     if (!$resp['success']) {
-        logActivity('SmarterMail [saveuser] Erreur pour ' . $email . ' : ' . _sm_apiError($resp));
+        logActivity('SmarterMail [saveuser] Error for ' . $email . ': ' . _sm_apiError($resp));
         $l = _sm_lang($params); return $l['err_save_failed'] ?? 'Impossible de sauvegarder les modifications.';
     }
 
@@ -5126,8 +5146,8 @@ function smartermail_saveuser(array $params): string
             }
             // État inchangé → rien à enregistrer
         } elseif (!($easResp['success'] ?? false)) {
-            logActivity('SmarterMail [saveuser] Changement EAS NON confirmé pour ' . $email
-                . ' — suivi de facturation inchangé : ' . _sm_apiError($easResp));
+            logActivity('SmarterMail [saveuser] EAS change NOT confirmed for ' . $email
+                . ' — billing tracking unchanged: ' . _sm_apiError($easResp));
         }
     }
 
@@ -5155,8 +5175,8 @@ function smartermail_saveuser(array $params): string
                 _sm_recordProtoDeactivation((int) $params['serviceid'], $email, 'mapi');
             }
         } elseif (!($mapiResp['success'] ?? false)) {
-            logActivity('SmarterMail [saveuser] Changement MAPI NON confirmé pour ' . $email
-                . ' — suivi de facturation inchangé : ' . _sm_apiError($mapiResp));
+            logActivity('SmarterMail [saveuser] MAPI change NOT confirmed for ' . $email
+                . ' — billing tracking unchanged: ' . _sm_apiError($mapiResp));
         }
     }
 
@@ -5235,8 +5255,8 @@ function smartermail_saveuser(array $params): string
                 $res = $api->updateAlias($aliasName, $safeExisting, $daToken);
                 if (!($res['success'] ?? false)) {
                     $aliasErrors[] = $aliasName;
-                    logActivity('SmarterMail [saveuser] Échec de mise à jour de l\'alias "'
-                        . $aliasName . '" pour ' . $email . ' : ' . _sm_apiError($res));
+                    logActivity('SmarterMail [saveuser] Failed to update alias "'
+                        . $aliasName . '" for ' . $email . ': ' . _sm_apiError($res));
                 }
             }
         } else {
@@ -5255,8 +5275,8 @@ function smartermail_saveuser(array $params): string
                 // NAME_IN_USE alors que getAlias() n'a rien trouvé = l'alias existe
                 // mais reste illisible (nom piégé côté serveur). On NE tente PAS de
                 // mise à jour à l'aveugle : sans ses cibles actuelles, on les écraserait.
-                logActivity('SmarterMail [saveuser] Échec de création de l\'alias "'
-                    . $aliasName . '" pour ' . $email . ' : ' . _sm_apiError($res));
+                logActivity('SmarterMail [saveuser] Failed to create alias "'
+                    . $aliasName . '" for ' . $email . ': ' . _sm_apiError($res));
             }
         }
     }
@@ -5360,7 +5380,7 @@ function smartermail_deleteuser(array $params): string
 
     $resp = $api->deleteUser($username, $daToken);
     if (!$resp['success']) {
-        logActivity('SmarterMail [deleteuser] Erreur pour ' . $email . ' : ' . _sm_apiError($resp));
+        logActivity('SmarterMail [deleteuser] Error for ' . $email . ': ' . _sm_apiError($resp));
         $l = _sm_lang($params); return $l['err_delete_failed'] ?? 'Impossible de supprimer le compte.';
     }
 
@@ -5391,8 +5411,8 @@ function smartermail_deleteuser(array $params): string
 function smartermail_AdminCustomButtonArray(): array
 {
     return [
-        'Sync MAPI/EAS'        => 'syncprotousage',
-        'Nettoyage Proto Usage' => 'cleanprotousage',
+        'Sync MAPI/EAS'       => 'syncprotousage',
+        'Proto Usage Cleanup' => 'cleanprotousage',
     ];
 }
 
@@ -5449,7 +5469,7 @@ function smartermail_syncprotousage(array $params): string
     ));
     if ($billingCycle === 'free account') {
         logActivity(sprintf(
-            'SmarterMail [syncprotousage] Service #%d (%s) : Free Account — suivi EAS/MAPI ignoré (non facturé).',
+            'SmarterMail [syncprotousage] Service #%d (%s): Free Account — EAS/MAPI tracking skipped (not billed).',
             $serviceId, $domain
         ));
         return _sm_lang($params)['info_free_account_skip']
@@ -5548,19 +5568,19 @@ function smartermail_syncprotousage(array $params): string
         // ── Journal ───────────────────────────────────────────────────────
         $total = $insertedEas + $insertedMapi;
         logActivity(sprintf(
-            'SmarterMail [syncprotousage] Domaine %s (service #%d) : %d EAS + %d MAPI insérés, %d déjà présents.',
+            'SmarterMail [syncprotousage] Domain %s (service #%d): %d EAS + %d MAPI inserted, %d already present.',
             $domain, $serviceId, $insertedEas, $insertedMapi, $skipped
         ));
 
         if ($total === 0 && $skipped === 0) {
             return sprintf(
-                'Sync terminé — Aucun protocole EAS/MAPI actif trouvé pour %s.',
+                'Sync complete — No active EAS/MAPI protocol found for %s.',
                 $domain
             );
         }
 
         return sprintf(
-            'Sync terminé — %d entrée(s) ajoutée(s) (%d EAS, %d MAPI) · %d déjà présente(s) · Période : %s → %s.',
+            'Sync complete — %d entry(ies) added (%d EAS, %d MAPI) · %d already present · Period: %s → %s.',
             $total,
             $insertedEas,
             $insertedMapi,
@@ -5843,7 +5863,7 @@ function smartermail_createredirect(array $params): string
             }
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [createredirect] vérification conflit échouée (service #'
+        logActivity('SmarterMail [createredirect] conflict check failed (service #'
             . $params['serviceid'] . '): ' . $e->getMessage());
         return $lang['err_create_failed']
             ?? 'Impossible de créer la redirection. Veuillez réessayer.';
@@ -5866,13 +5886,13 @@ function smartermail_createredirect(array $params): string
 
         // L'API SmarterMail retourne success:false en cas d'erreur
         if (!empty($result['error']) || (isset($result['success']) && $result['success'] === false)) {
-            logActivity('SmarterMail [createredirect] erreur API lors de la création de '
+            logActivity('SmarterMail [createredirect] API error while creating '
                 . $aliasName . '@' . $domain . ' (service #' . $params['serviceid'] . ')');
             return $lang['err_create_failed']
                 ?? 'Impossible de créer la redirection. Veuillez réessayer.';
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [createredirect] exception : ' . $e->getMessage());
+        logActivity('SmarterMail [createredirect] exception: ' . $e->getMessage());
         return $lang['err_create_failed']
             ?? 'Impossible de créer la redirection. Veuillez réessayer.';
     }
@@ -5938,7 +5958,7 @@ function smartermail_editredirectpage(array $params): array
             }
             $targets = (array) ($aliasData['aliasTargetList'] ?? []);
         } catch (\Throwable $e) {
-            logActivity('SmarterMail [editredirectpage] erreur chargement alias '
+            logActivity('SmarterMail [editredirectpage] error loading alias '
                 . $aliasName . ' (service #' . $params['serviceid'] . '): ' . $e->getMessage());
             return [
                 'templatefile' => 'error',
@@ -6040,13 +6060,13 @@ function smartermail_saveredirect(array $params): string
 
         $result = $api->updateAlias($aliasName, $aliasData, $daToken);
         if (!empty($result['error']) || (isset($result['success']) && $result['success'] === false)) {
-            logActivity('SmarterMail [saveredirect] erreur API pour l\'alias '
+            logActivity('SmarterMail [saveredirect] API error for alias '
                 . $aliasName . ' (service #' . $params['serviceid'] . ')');
             return $lang['err_save_failed']
                 ?? 'Impossible de sauvegarder les modifications.';
         }
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [saveredirect] exception : ' . $e->getMessage());
+        logActivity('SmarterMail [saveredirect] exception: ' . $e->getMessage());
         return $lang['err_save_failed']
             ?? 'Impossible de sauvegarder les modifications.';
     }
@@ -6085,7 +6105,7 @@ function smartermail_deleteredirect(array $params): string
     try {
         $api->deleteAlias($aliasName, $daToken);
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [deleteredirect] exception lors de la suppression de '
+        logActivity('SmarterMail [deleteredirect] exception while deleting '
             . $aliasName . ' (service #' . $params['serviceid'] . '): ' . $e->getMessage());
         return $lang['err_delete_failed']
             ?? 'Impossible de supprimer la redirection. Veuillez réessayer.';

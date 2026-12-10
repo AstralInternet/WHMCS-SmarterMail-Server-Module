@@ -358,7 +358,7 @@ class SmarterMailActivation
     {
         $licenseKey = strtoupper(trim($licenseKey));
         if ($licenseKey === '') {
-            return ['ok' => false, 'error' => 'clé vide', 'state' => $this->state()];
+            return ['ok' => false, 'error' => 'empty key', 'state' => $this->state()];
         }
 
         $resp = $this->call('POST', '/api/v1/enroll', [
@@ -376,10 +376,10 @@ class SmarterMailActivation
         if (!$resp['ok'] || !is_string($token) || $token === '') {
             return [
                 'ok'    => false,
-                'error' => $resp['error'] ?? 'réponse sans token',
+                'error' => $resp['error'] ?? 'response without token',
                 'state' => $this->saveState([
                     'last_attempt_at' => time(),
-                    'last_error'      => $resp['error'] ?? 'réponse sans token',
+                    'last_error'      => $resp['error'] ?? 'response without token',
                 ]),
             ];
         }
@@ -418,7 +418,7 @@ class SmarterMailActivation
         $state = $this->state();
 
         if (!$state['activated']) {
-            return ['ok' => false, 'error' => 'non activé', 'state' => $state, 'skipped' => true];
+            return ['ok' => false, 'error' => 'not activated', 'state' => $state, 'skipped' => true];
         }
 
         // Le cron WHMCS peut être relancé manuellement plusieurs fois par jour.
@@ -448,12 +448,12 @@ class SmarterMailActivation
 
             return [
                 'ok'      => false,
-                'error'   => 'jeton rejeté (licence probablement réactivée sur un autre serveur)',
+                'error'   => 'token rejected (licence probably reactivated on another server)',
                 'state'   => $this->saveState([
                     'token'           => null,
                     'status'          => 'revoked',
                     'last_attempt_at' => time(),
-                    'last_error'      => 'jeton rejeté par le serveur d\'activation',
+                    'last_error'      => 'token rejected by the activation server',
                 ]),
                 'skipped' => false,
             ];
@@ -463,10 +463,10 @@ class SmarterMailActivation
             // Échec réseau/serveur : on garde le dernier état connu (grâce).
             return [
                 'ok'      => false,
-                'error'   => $resp['error'] ?? 'réponse illisible',
+                'error'   => $resp['error'] ?? 'unreadable response',
                 'state'   => $this->saveState([
                     'last_attempt_at' => time(),
-                    'last_error'      => $resp['error'] ?? 'réponse illisible',
+                    'last_error'      => $resp['error'] ?? 'unreadable response',
                 ]),
                 'skipped' => false,
             ];
@@ -525,12 +525,12 @@ class SmarterMailActivation
         ];
 
         if (preg_match('/^[0-9]+(\.[0-9]+)*$/', $version) !== 1) {
-            return $fail('version invalide');
+            return $fail('invalid version');
         }
 
         $state = $this->state();
         if (!$state['activated']) {
-            return $fail('non activé');
+            return $fail('not activated');
         }
 
         $resp = $this->call('POST', '/api/v1/download-grant', [
@@ -543,14 +543,14 @@ class SmarterMailActivation
         if (!$resp['ok']) {
             $meta = $resp['data']['error']['meta'] ?? null;
 
-            return $fail((string) ($resp['error'] ?? 'refus'), (int) ($resp['code'] ?? 0),
+            return $fail((string) ($resp['error'] ?? 'refused'), (int) ($resp['code'] ?? 0),
                 is_array($meta) ? $meta : null);
         }
 
         $url = $resp['data']['url'] ?? null;
         // HTTPS obligatoire : l'archive contient du code exécuté par WHMCS.
         if (!is_string($url) || stripos($url, 'https://') !== 0) {
-            return $fail('réponse sans URL HTTPS', (int) $resp['code']);
+            return $fail('response without an HTTPS URL', (int) $resp['code']);
         }
 
         // Empreinte facultative : le serveur la connaît (table `releases`) mais ne
@@ -696,7 +696,7 @@ class SmarterMailActivation
                 'ok'    => false,
                 'code'  => 0,
                 'data'  => null,
-                'error' => 'transport : ' . $e->getMessage(),
+                'error' => 'transport: ' . $e->getMessage(),
             ];
         }
     }
@@ -713,7 +713,7 @@ class SmarterMailActivation
     protected function http(string $method, string $path, array $body, ?string $token): array
     {
         if (!function_exists('curl_init')) {
-            return ['ok' => false, 'code' => 0, 'data' => null, 'error' => 'cURL indisponible'];
+            return ['ok' => false, 'code' => 0, 'data' => null, 'error' => 'cURL unavailable'];
         }
 
         $payload = json_encode($body);
@@ -743,7 +743,7 @@ class SmarterMailActivation
         curl_close($ch);
 
         if ($raw === false) {
-            return ['ok' => false, 'code' => 0, 'data' => null, 'error' => 'réseau : ' . $curlError];
+            return ['ok' => false, 'code' => 0, 'data' => null, 'error' => 'network: ' . $curlError];
         }
 
         $decoded = json_decode((string) $raw, true);

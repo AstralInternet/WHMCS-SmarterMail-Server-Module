@@ -303,7 +303,7 @@ namespace {
     $r = _sm_packageFromServiceRow(serviceRow('424242'));
     ok($r['_source'] === 'legacy', 'F2 forfait inexistant → repli hérité');
     ok(moneyEq((float) $r['price_eas'], 9.99) && max(1, ((int) $r['gb_per_tier']) ?: 10) === 25, 'F2 repli : valeurs HÉRITÉES (9.99 / 25)');
-    ok((bool) preg_grep('/introuvable/', $GLOBALS['SM_TEST_LOG']), 'F2 repli journalisé (« introuvable »)');
+    ok((bool) preg_grep('/not found/', $GLOBALS['SM_TEST_LOG']), 'F2 repli journalisé (« not found »)');
 
     $r = _sm_packageFromServiceRow(serviceRow(''));
     ok($r['_source'] === 'legacy', 'F2 co24 vide → hérité');

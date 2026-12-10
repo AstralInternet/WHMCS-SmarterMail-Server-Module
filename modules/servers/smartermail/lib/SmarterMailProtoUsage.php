@@ -129,7 +129,7 @@ function _sm_ensureProtoUsageTable(): void
                 $table->index('invoiceid', 'idx_sm_proto_invoiceid');
             });
 
-            logActivity('SmarterMail [proto-usage] Table mod_sm_proto_usage créée.');
+            logActivity('SmarterMail [proto-usage] Table mod_sm_proto_usage created.');
             return;
         }
 
@@ -142,11 +142,11 @@ function _sm_ensureProtoUsageTable(): void
                 $table->dateTime('billed_at')->nullable()->default(null);
                 $table->index('invoiceid', 'idx_sm_proto_invoiceid');
             });
-            logActivity('SmarterMail [proto-usage] Migration : colonnes invoiceid/billed_at ajoutées.');
+            logActivity('SmarterMail [proto-usage] Migration: invoiceid/billed_at columns added.');
         }
 
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [proto-usage] Erreur création/migration table : ' . $e->getMessage());
+        logActivity('SmarterMail [proto-usage] Table creation/migration error: ' . $e->getMessage());
     }
 }
 
@@ -846,7 +846,7 @@ function _sm_purgeBilledProtoUsage(int $retentionDays = 90): int
         }
 
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [proto-usage] purgeBilled error : ' . $e->getMessage());
+        logActivity('SmarterMail [proto-usage] purgeBilled error: ' . $e->getMessage());
     }
 
     return $purged;
@@ -1042,7 +1042,7 @@ function _sm_cleanProtoUsage(int $serviceid = 0): array
             ->delete();
 
         logActivity(sprintf(
-            'SmarterMail [proto-usage] Nettoyage : %d enregistrement(s) supprimé(s) pour %d service(s) annulé(s)/résiliés.',
+            'SmarterMail [proto-usage] Cleanup: %d record(s) deleted for %d cancelled/terminated service(s).',
             $deleted,
             count($staleServiceIds)
         ));
@@ -1050,7 +1050,7 @@ function _sm_cleanProtoUsage(int $serviceid = 0): array
         return ['deleted' => $deleted, 'services' => count($staleServiceIds)];
 
     } catch (\Throwable $e) {
-        logActivity('SmarterMail [proto-usage] cleanProtoUsage error : ' . $e->getMessage());
+        logActivity('SmarterMail [proto-usage] cleanProtoUsage error: ' . $e->getMessage());
         return ['deleted' => 0, 'services' => 0];
     }
 }
