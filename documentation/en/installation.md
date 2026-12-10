@@ -102,7 +102,7 @@ If *Create* fails, the most common causes are: wrong sysadmin credentials, the R
 
 ## 9. Update the module
 
-The badge on the **Licence** tab tells you: **"Update 1.29.0 available"**.
+The badge on the **Licence** tab tells you: **"Update 1.29.0 available"**. The check runs once a day with the cron; to check right away, click the ⟳ icon (*Check for updates now*) on the **Updates** line (from 2.0.1).
 
 ### In one click, from WHMCS (from version 1.29.0)
 

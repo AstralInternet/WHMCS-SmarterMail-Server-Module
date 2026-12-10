@@ -159,6 +159,10 @@ textarea.smx-inp{resize:vertical;min-height:70px;}
 .smx-kv{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:14px;align-items:baseline;}
 .smx-kv dt{color:#64748b;font-size:12.5px;font-weight:600;}
 .smx-kv dd{margin:0;color:#0f172a;font-weight:500;}
+.smx-inline{display:inline;margin:0;}
+.smx-iconbtn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-left:8px;padding:0;border:1px solid #d0d7e2;border-radius:7px;background:#fff;color:#2563eb;font-size:12px;line-height:1;cursor:pointer;vertical-align:middle;}
+.smx-iconbtn:hover{background:#eff4ff;border-color:#bfdbfe;}
+.smx-iconbtn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(37,99,235,.25);}
 .smx-key{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;}
 .smx [hidden]{display:none!important;}
 .smx-upd-cta{display:flex;align-items:center;gap:16px;margin-top:20px;padding:16px 18px;border:1px solid #bfdbfe;border-radius:14px;background:linear-gradient(180deg,#f5f9ff,#eef4ff);}
@@ -469,7 +473,7 @@ function _sm_billing_licenseForm(string $csrf): string
         'up_to_date'       => 'Up to date — no newer version is available.',
         // Activé mais jamais interrogé : ne RIEN affirmer. La vérification a
         // lieu une fois par jour avec le cron de WHMCS.
-        'not_checked'      => 'Not checked yet — the update check runs once a day.',
+        'not_checked'      => 'Not checked yet — check now with the button, or wait for the daily check.',
         'update_available' => 'Version <strong>' . _sm_billing_h((string) $st['target'])
                               . '</strong> is available and covered by your licence.',
         'update_blocked'   => 'Version <strong>' . _sm_billing_h((string) $st['latest'])
@@ -477,7 +481,25 @@ function _sm_billing_licenseForm(string $csrf): string
                               . 'update window. <strong>Renew</strong> to get it.',
         default            => 'Undetermined — licence status unknown.',
     };
-    $h .= '<dt>Updates</dt><dd style="font-weight:400;">' . $updateText . '</dd>';
+    // Vérification MANUELLE : un heartbeat forcé, sans attendre le cron
+    // quotidien ni ressaisir la clé (2.0.1). Proposée dès qu'une clé est
+    // enregistrée — y compris « réutilisée ailleurs » ou « inconnu », où elle
+    // sert justement à rafraîchir un état douteux.
+    $check = '';
+    if ($st['key_masked'] !== null) {
+        $check = '<form method="post" class="smx-inline" action="addonmodules.php?module=smartermail_billing&amp;view=license"'
+            . ' onsubmit="var i=this.querySelector(\'i\');if(i)i.classList.add(\'fa-spin\');">'
+            . '<input type="hidden" name="csrf" value="' . _sm_billing_h($csrf) . '">'
+            . '<input type="hidden" name="action" value="checkupdates">'
+            . '<button type="submit" class="smx-iconbtn" title="Check for updates now" aria-label="Check for updates now">'
+            . '<i class="fas fa-sync-alt"></i></button>'
+            . '</form>';
+        if ($st['last_checked_at'] !== null) {
+            $check .= '<p class="smx-hint">Last checked: '
+                . _sm_billing_h(date('Y-m-d H:i', (int) $st['last_checked_at'])) . '</p>';
+        }
+    }
+    $h .= '<dt>Updates</dt><dd style="font-weight:400;">' . $updateText . $check . '</dd>';
 
     // Trace de la dernière mise à jour faite d'ici, et où retrouver la copie
     // de la version précédente — le premier réflexe si la nouvelle déplaît.
@@ -1037,6 +1059,30 @@ function smartermail_billing_output($vars)
                     $notice = _sm_billing_alert('warning', $msg
                         . ' The module keeps working normally, without updates.');
                 }
+
+            } elseif ($action === 'checkupdates') {
+                // Vérification manuelle (2.0.1) : heartbeat FORCÉ (ignore
+                // l'intervalle de 12 h), puis verdict relu sur l'état à jour.
+                $r  = _sm_activationHeartbeat(true);
+                $st = _sm_activationStatus();
+                if (!$r['ok']) {
+                    $notice = _sm_billing_alert('warning', 'Update check failed: '
+                        . (string) ($r['error'] ?? 'unknown reason')
+                        . '. The module keeps working normally; try again in a few minutes.');
+                } else {
+                    $notice = match ($st['update']) {
+                        'update_available' => _sm_billing_alert('success', 'Version ' . $st['target']
+                            . ' is available and covered by your licence. Click "Update" to install it.'),
+                        'update_blocked'   => _sm_billing_alert('warning', 'Version ' . $st['latest']
+                            . ' exists, but it was released after the end of your update window'
+                            . ($st['support_expires_at'] ? ' (' . $st['support_expires_at'] . ')' : '')
+                            . '. Renew to get it. The module keeps working normally.'),
+                        'up_to_date'       => _sm_billing_alert('success', 'Checked just now: version '
+                            . $st['installed'] . ' is the latest available.'),
+                        default            => _sm_billing_alert('info', 'Check done, but the update status '
+                            . 'could not be determined. The module keeps working normally.'),
+                    };
+                }
             }
         }
     }
@@ -1050,7 +1096,7 @@ function smartermail_billing_output($vars)
 
     // Après une activation réussie, on montre le résultat plutôt que de laisser
     // l'admin chercher où vérifier que ça a marché.
-    if (($_POST['action'] ?? '') === 'activatelicense') {
+    if (in_array(($_POST['action'] ?? ''), ['activatelicense', 'checkupdates'], true)) {
         $view = 'license';
     }
 

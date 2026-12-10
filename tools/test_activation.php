@@ -424,6 +424,24 @@ ok('clé non conforme → tronquée',   SmarterMailActivation::maskKey('ABCDEFGH
 $masked = (string) SmarterMailActivation::maskKey($KEY);
 ok('aucun segment central divulgué', !str_contains($masked, 'EF4GH') && !str_contains($masked, 'JK5MN'));
 
+// ════════════════════════════════════════════════════════════════════════════
+echo "\n=== 9. Dernière vérification (« Last checked », vérification manuelle 2.0.1) ===\n";
+
+$c = freshClient();
+ok('jamais activé → last_checked_at null', $c->status()['last_checked_at'] === null);
+
+$c = freshClient(enrollOk('2027-12-01'), beatOk('2027-12-01', '1.28.0', '1.28.0'));
+$c->activate($KEY);
+$c->heartbeat(true);
+$lc = $c->status()['last_checked_at'];
+ok('après un heartbeat réussi → horodatage récent', is_int($lc) && abs(time() - $lc) < 5);
+
+$c->queue = [['ok' => false, 'code' => 0, 'data' => null, 'error' => 'réseau']];
+$c->heartbeat(true);
+ok('un échec ne remplace PAS la dernière vérification réussie', $c->status()['last_checked_at'] === $lc);
+ok('helper en panne → clé last_checked_at présente (null)',
+    array_key_exists('last_checked_at', _sm_activationStatus()));
+
 echo "\n" . str_repeat('─', 60) . "\n";
 printf("%d assertions — %d OK, %d ÉCHEC%s\n", $pass + $fail, $pass, $fail, $fail === 1 ? '' : 'S');
 exit($fail === 0 ? 0 : 1);

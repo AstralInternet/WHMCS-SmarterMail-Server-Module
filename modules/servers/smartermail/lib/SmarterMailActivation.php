@@ -597,7 +597,7 @@ class SmarterMailActivation
      *
      * @return array{license:string, update:string, installed:string, target:?string,
      *               latest:?string, support_expires_at:?string, stale:bool,
-     *               last_error:?string, key_masked:?string}
+     *               last_error:?string, key_masked:?string, last_checked_at:?int}
      */
     public function status(): array
     {
@@ -645,6 +645,9 @@ class SmarterMailActivation
             'stale'              => $stale,
             'last_error'         => $state['last_error'],
             'key_masked'         => self::maskKey($state['key']),
+            // Dernière réponse valide du serveur (horodatage Unix) : l'onglet
+            // Licence l'affiche à côté de la vérification manuelle.
+            'last_checked_at'    => $state['last_ok_at'],
         ];
     }
 
@@ -804,6 +807,7 @@ function _sm_activationStatus(): array
             'stale'              => true,
             'last_error'         => $e->getMessage(),
             'key_masked'         => null,
+            'last_checked_at'    => null,
         ];
     }
 }

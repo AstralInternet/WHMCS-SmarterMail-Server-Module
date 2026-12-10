@@ -104,7 +104,7 @@ Si *Create* échoue, les causes les plus courantes sont : mauvais identifiants s
 
 ## 9. Mettre à jour le module
 
-Le badge de l'onglet **Licence** vous prévient : **« Update 1.29.0 available »**.
+Le badge de l'onglet **Licence** vous prévient : **« Update 1.29.0 available »**. La vérification a lieu une fois par jour avec le cron ; pour vérifier tout de suite, cliquez l'icône ⟳ (*Check for updates now*) sur la ligne **Updates** (à partir de la 2.0.1).
 
 ### En un clic, depuis WHMCS (à partir de la version 1.29.0)
 

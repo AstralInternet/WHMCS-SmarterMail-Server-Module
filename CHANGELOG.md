@@ -10,7 +10,25 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
-## [2.0.0] - non publiée
+## [2.0.1] - non publiée
+
+### Ajouté — vérification manuelle des mises à jour
+
+Sur la ligne **Updates** de l'onglet **Licence**, une icône (⟳, « Check for updates now »)
+interroge aussitôt le serveur d'activation. Plus besoin de ressaisir la clé ni d'attendre le cron
+quotidien pour voir une nouvelle version.
+
+- Action `checkupdates` de l'addon : heartbeat **forcé** (ignore l'intervalle de 12 h), puis
+  message selon le résultat — version disponible (le bouton *Update* apparaît aussitôt), hors
+  fenêtre (*Renew*), déjà à jour, ou serveur injoignable (le dernier état connu est conservé).
+- Proposée dès qu'une clé est enregistrée ; la date de la dernière vérification réussie
+  s'affiche dessous (*Last checked*). `SmarterMailActivation::status()` expose
+  `last_checked_at`.
+
+> Première mise à jour **vérifiée par signature** : 2.0.0 → 2.0.1 (la 2.0.0 contient la clé
+> publique `smartermail-a`).
+
+## [2.0.0] - 2026-12-10
 
 **Version majeure : le forfait devient obligatoire.** Les 23 réglages individuels du produit et
 leur repli « hérité » disparaissent : un produit SmarterMail n'a plus qu'un réglage, son
@@ -77,7 +95,7 @@ pas.
 - Documentation fr/en : `configuration.md` décrit les champs du forfait ; installation,
   facturation, espace client et administration mis à jour.
 
-## [1.31.0] - non publiée
+## [1.31.0] - jamais publiée seule (incluse dans 2.0.0)
 
 ### Ajouté — signature des archives (comme Toolbox et WSA)
 
