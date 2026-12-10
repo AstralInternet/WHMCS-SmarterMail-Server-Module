@@ -10,7 +10,13 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
-## [1.29.0] - non publiée
+## [1.29.1] - 2026-12-10
+
+Aucun changement de code : seule `MODVersion` change. Version publiée pour éprouver **en
+réel** la mise à jour en un clic de la 1.29.0 (onglet Licence → Mettre à jour, 1.29.0 → 1.29.1),
+sur un vrai WHMCS, contre le vrai `download-grant` et le CDN.
+
+## [1.29.0] - 2026-12-10
 
 ### Ajouté — mise à jour du module en un clic, depuis WHMCS
 
