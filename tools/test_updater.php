@@ -15,9 +15,13 @@
  * chaque refus et chaque panne, on vérifie que la racine est restée
  * IDENTIQUE à l'octet près.
  *
- * USAGE : php -d extension=zip -d extension=curl tools/test_updater.php   (sortie 0 = tout vert)
- *         (curl n'est jamais appelé, mais l'installeur refuse de démarrer sans lui —
- *         comme en production.)
+ * USAGE : php -d extension=zip -d extension=curl -d extension=openssl tools/test_updater.php
+ *         (sortie 0 = tout vert ; curl n'est jamais appelé, mais l'installeur refuse
+ *         de démarrer sans lui — comme en production.)
+ *
+ * Les archives sont SIGNÉES par une clé jetable générée à chaque exécution et
+ * épinglée dans la doublure (signingKeys()) : la clé de production n'est
+ * jamais nécessaire, et une archive non signée est refusée comme chez un client.
  */
 declare(strict_types=1);
 
@@ -25,8 +29,8 @@ if (!defined('WHMCS')) {
     define('WHMCS', true);
 }
 
-if (!class_exists('ZipArchive')) {
-    fwrite(STDERR, "L'extension zip est requise : php -d extension=zip tools/test_updater.php\n");
+if (!class_exists('ZipArchive') || !function_exists('openssl_sign')) {
+    fwrite(STDERR, "Extensions requises : php -d extension=zip -d extension=curl -d extension=openssl tools/test_updater.php\n");
     exit(2);
 }
 
@@ -117,6 +121,14 @@ class TestUpdater extends SmarterMailUpdater
     /** Chemins écrits, dans l'ordre (restaurations comprises). */
     public array $seen = [];
 
+    /** Clés épinglées vues par CETTE instance ; null = la clé de test. */
+    public ?array $keys = null;
+
+    protected function signingKeys(): array
+    {
+        return $this->keys ?? $GLOBALS['TEST_KEYS'];
+    }
+
     protected function download(string $url, string $dest): void
     {
         $this->downloadedUrls[] = $url;
@@ -196,9 +208,51 @@ function makeRoot(): string
     return $root;
 }
 
-function makeZip(array $entries, array $dirs = ['modules/', 'modules/servers/']): string
+// ── Clés jetables : A est « épinglée », B est celle d'un attaquant ──────────
+function testKey()
+{
+    $cnf = dirname(PHP_BINARY) . '/extras/ssl/openssl.cnf';
+    $opt = ['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA] + (is_file($cnf) ? ['config' => $cnf] : []);
+    $k = openssl_pkey_new($opt);
+    if ($k === false) {
+        fwrite(STDERR, 'openssl_pkey_new : ' . openssl_error_string() . "\n");
+        exit(2);
+    }
+
+    return $k;
+}
+$KEY_A = testKey();
+$KEY_B = testKey();
+$GLOBALS['TEST_KEYS'] = ['sm-test' => openssl_pkey_get_details($KEY_A)['key']];
+
+/**
+ * Ajoute manifest.json + manifest.json.sig à des entrées, comme build/signing.php.
+ * Les tests altèrent ensuite le résultat pour simuler une archive trafiquée.
+ */
+function signEntries(array $entries, string $version = '1.29.0', string $keyId = 'sm-test', $key = null,
+                     string $product = 'whmcs-smartermail'): array
+{
+    $files = [];
+    foreach ($entries as $name => $data) {
+        $files[$name] = hash('sha256', $data);
+    }
+    ksort($files, SORT_STRING);
+    $manifest = json_encode(['schema' => 1, 'product' => $product, 'version' => $version, 'key_id' => $keyId,
+        'built_utc' => gmdate('Y-m-d\TH:i:s\Z'), 'files' => $files], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+    openssl_sign($manifest, $sig, $key ?? $GLOBALS['KEY_A'], OPENSSL_ALGO_SHA256);
+
+    return $entries + [SmarterMailUpdater::MANIFEST_FILE => $manifest,
+        SmarterMailUpdater::SIGNATURE_FILE => base64_encode($sig) . "\n"];
+}
+
+/** Zip SIGNÉ par la clé épinglée (pour la version $version), sauf $sign = false. */
+function makeZip(array $entries, array $dirs = ['modules/', 'modules/servers/'], bool $sign = true,
+                 string $version = '1.29.0'): string
 {
     global $TMP;
+    if ($sign) {
+        $entries = signEntries($entries, $version);
+    }
     $path = $TMP . '/pkg-' . bin2hex(random_bytes(3)) . '.zip';
     $z = new ZipArchive();
     $z->open($path, ZipArchive::CREATE);
@@ -356,7 +410,7 @@ $r = $u->run('1.29.0');
 ok('canal du heartbeat (dev) transmis au grant',  $r['ok'] && ($act->calls[1]['body']['channel'] ?? '') === 'dev');
 ok('canal mémorisé dans l\'état',                 $act->state()['channel'] === 'dev');
 
-[$u, $act, $root] = bench([beat('1.29.1', '1.29.1'), grantOk()], makeZip(newEntries('1.29.1')));
+[$u, $act, $root] = bench([beat('1.29.1', '1.29.1'), grantOk()], makeZip(newEntries('1.29.1'), ['modules/', 'modules/servers/'], true, '1.29.1'));
 $before = snapshot($root);
 $r = $u->run('1.29.0');
 ok('version proposée ≠ version confirmée → refus', $r['ok'] === false && $r['code'] === 'target_changed');
@@ -427,12 +481,89 @@ $cases = [
         'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
         'code'   => 'archive',
     ],
+
+    // ── Signature : quiconque peut écrire sur le CDN ne doit RIEN pouvoir
+    //    faire installer. Chaque archive ci-dessous est bien formée, porte la
+    //    bonne MODVersion et passerait tous les autres contrôles.
+    'signature : archive non signée' => [
+        'zipraw' => newEntries(),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'not signed',
+    ],
+    'signature : clé inconnue du module' => [
+        'zipraw' => signEntries(newEntries(), '1.29.0', 'rogue-key', $KEY_B),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'unknown key',
+    ],
+    'signature : key_id épinglé, mauvaise clé (usurpation)' => [
+        'zipraw' => signEntries(newEntries(), '1.29.0', 'sm-test', $KEY_B),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'signature is invalid',
+    ],
+    'signature : fichier modifié après signature' => [
+        'zipraw' => array_merge(signEntries(newEntries()), ['modules/servers/smartermail/lib/A.php' => "<?php // porte dérobée\n"]),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'lib/A.php" differs',
+    ],
+    'signature : fichier ajouté après signature' => [
+        'zipraw' => signEntries(newEntries()) + ['modules/servers/smartermail/lib/Evil.php' => "<?php // ajouté\n"],
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'not part of the signed release',
+    ],
+    'signature : fichier retiré après signature' => [
+        'zipraw' => array_diff_key(signEntries(newEntries()), ['modules/servers/smartermail/lib/B.php' => 1]),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'missing from the archive',
+    ],
+    'signature : README modifié (non installé, mais signé)' => [
+        'zipraw' => array_merge(signEntries(newEntries()), ['README.md' => "# autre\n"]),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+    ],
+    'signature : manifeste réécrit (empreinte remplacée)' => [
+        'zipraw' => (function () {
+            $e = signEntries(newEntries());
+            $e['modules/servers/smartermail/lib/A.php'] = "<?php // porte dérobée\n";
+            $e[SmarterMailUpdater::MANIFEST_FILE] = str_replace(hash('sha256', newEntries()['modules/servers/smartermail/lib/A.php']),
+                hash('sha256', "<?php // porte dérobée\n"), $e[SmarterMailUpdater::MANIFEST_FILE]);
+            return $e;
+        })(),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'signature is invalid',
+    ],
+    'signature : signée pour une autre version (rejeu)' => [
+        'zipraw' => signEntries(newEntries(), '1.28.9'),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'signed for version 1.28.9',
+    ],
+    'signature : signée pour un autre produit' => [
+        'zipraw' => signEntries(newEntries(), '1.29.0', 'sm-test', null, 'toolbox'),
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'another product',
+    ],
+    'signature : aucune clé épinglée dans le module' => [
+        'setup'  => function (TestUpdater $u) { $u->keys = []; },
+        'queue'  => [beat('1.29.0', '1.29.0'), grantOk()],
+        'code'   => 'signature',
+        'msg'    => 'no signing key is pinned',
+    ],
 ];
 
 foreach ($cases as $label => $c) {
     $zip = null;
     if (isset($c['zip'])) {
         $zip = makeZip($c['zip']);
+    } elseif (isset($c['zipraw'])) {
+        $zip = makeZip($c['zipraw'], ['modules/', 'modules/servers/'], false);
     } elseif (isset($c['raw'])) {
         $zip = $TMP . '/raw-' . bin2hex(random_bytes(3)) . '.zip';
         file_put_contents($zip, $c['raw']);

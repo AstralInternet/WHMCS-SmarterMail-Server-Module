@@ -71,6 +71,9 @@
       --init      une fois : crée le sel, affiche le mot de passe FTP
       --init-api  une fois : enregistre la clé API Admin dans deploy.json,
                   chiffrée par le secret de déploiement
+      --init-signing  une fois : crée la clé de signature des archives (RSA),
+                  la range CHIFFRÉE dans deploy.json et épingle sa clé
+                  publique dans lib\SmarterMailUpdater.php (à commiter)
       --force     écrasement d'une archive en ligne / remplacement du sel
       --config <chemin>
 #>
@@ -91,6 +94,7 @@ $Offline = $false
 $Check = $false
 $Init = $false
 $InitApi = $false
+$InitSigning = $false
 $Force = $false
 $ConfigPath = ''
 
@@ -103,6 +107,7 @@ for ($i = 0; $i -lt $Arguments.Count; $i++) {
         '^--?check$' { $Check = $true; continue }
         '^--?init$' { $Init = $true; continue }
         '^--?init-?api$' { $InitApi = $true; continue }
+        '^--?init-?signing$' { $InitSigning = $true; continue }
         '^--?force$' { $Force = $true; continue }
         '^--?config(=.*)?$' {
             if ($a -match '=') { $ConfigPath = ($a -split '=', 2)[1] }
@@ -111,7 +116,7 @@ for ($i = 0; $i -lt $Arguments.Count; $i++) {
         }
         '^-' {
             Write-Host "Option inconnue : $a" -ForegroundColor Red
-            Write-Host 'Attendu : [stable|dev|edge|current] [--dry-run|--offline] [--check] [--init] [--init-api] [--force] [--config <chemin>]'
+            Write-Host 'Attendu : [stable|dev|edge|current] [--dry-run|--offline] [--check] [--init] [--init-api] [--init-signing] [--force] [--config <chemin>]'
             exit 1
         }
         default {
@@ -199,7 +204,7 @@ function Get-GitWhy($r) { return (($r.Out + ' ' + $r.Err) -replace '\s+', ' ').T
 $gitRemote = [string] (Get-Cfg $cfg.git.remote 'origin')
 $switchTo = ''
 if ($cfg.git -and $cfg.git.branches) { $switchTo = [string] $cfg.git.branches.$Channel }
-$gitTaskOnly = $Check -or $Init -or $InitApi   # aucune construction : git n'a rien à faire
+$gitTaskOnly = $Check -or $Init -or $InitApi -or $InitSigning   # aucune construction : git n'a rien à faire
 
 # ════════════════════════════════════════════════════════════════════════════
 #  MISE À JOUR — la branche du canal rattrape GitHub (git.auto_pull)
@@ -306,7 +311,7 @@ if ($autoPull -and $pullBranch -ne '' -and -not $gitTaskOnly -and -not $env:SMAR
 # branche de départ, que la publication réussisse ou non. Avant le secret :
 # il n'est demandé qu'une fois, par le script relancé.
 $autoSwitch = [bool] (Get-Cfg $cfg.git.auto_switch $true)
-if ($switchTo -ne '' -and $autoSwitch -and -not ($Check -or $Init -or $InitApi) -and -not $env:SMARTERMAIL_DEPLOY_SWITCHED) {
+if ($switchTo -ne '' -and $autoSwitch -and -not ($Check -or $Init -or $InitApi -or $InitSigning) -and -not $env:SMARTERMAIL_DEPLOY_SWITCHED) {
     $startBranch = (Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).Out.Trim()
     if ($startBranch -ne '' -and $startBranch -ne $switchTo) {
         Say "Branche du canal · $switchTo"
@@ -406,7 +411,12 @@ function Get-FtpPassword([string] $Secret) {
 #
 # Sel distinct de celui du FTP : le mot de passe FTP, qui transite jusqu'au
 # serveur FTP, ne permet pas de déchiffrer la clé API.
-function Get-ApiKeys([string] $Secret, [byte[]] $Salt) {
+#
+# $Purpose sépare les usages (« api-secret », « signing-key ») : des clés de
+# chiffrement différentes pour la clé API et pour la clé de signature, même
+# sous le même secret de déploiement. Défaut inchangé : les secret_enc déjà
+# enregistrés se déchiffrent comme avant.
+function Get-ApiKeys([string] $Secret, [byte[]] $Salt, [string] $Purpose = 'api-secret') {
     $iter = [int] (Get-Cfg $cfg.auth.iterations 600000)
     $kdf = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
         [System.Text.Encoding]::UTF8.GetBytes($Secret), $Salt, $iter,
@@ -415,8 +425,8 @@ function Get-ApiKeys([string] $Secret, [byte[]] $Salt) {
     $h = [System.Security.Cryptography.HMACSHA256]::new($master)
     try {
         return @{
-            Enc = $h.ComputeHash([System.Text.Encoding]::ASCII.GetBytes('smartermail-deploy api-secret enc'))
-            Mac = $h.ComputeHash([System.Text.Encoding]::ASCII.GetBytes('smartermail-deploy api-secret mac'))
+            Enc = $h.ComputeHash([System.Text.Encoding]::ASCII.GetBytes("smartermail-deploy $Purpose enc"))
+            Mac = $h.ComputeHash([System.Text.Encoding]::ASCII.GetBytes("smartermail-deploy $Purpose mac"))
         }
     } finally { $h.Dispose() }
 }
@@ -427,11 +437,11 @@ function Get-ApiMac([byte[]] $Key, [byte[]] $Salt, [byte[]] $Iv, [byte[]] $Ct) {
     finally { $h.Dispose() }
 }
 
-function Protect-ApiSecret([string] $Plain, [string] $Secret) {
+function Protect-ApiSecret([string] $Plain, [string] $Secret, [string] $Purpose = 'api-secret') {
     $salt = New-Object byte[] 16
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($salt) } finally { $rng.Dispose() }
-    $k = Get-ApiKeys $Secret $salt
+    $k = Get-ApiKeys $Secret $salt $Purpose
     $aes = [System.Security.Cryptography.Aes]::Create()
     try {
         $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'; $aes.Key = $k.Enc; $aes.GenerateIV()
@@ -446,14 +456,14 @@ function Protect-ApiSecret([string] $Plain, [string] $Secret) {
 }
 
 # $null si le format est mauvais ou si le secret n'est pas celui du chiffrement.
-function Unprotect-ApiSecret([string] $Blob, [string] $Secret) {
+function Unprotect-ApiSecret([string] $Blob, [string] $Secret, [string] $Purpose = 'api-secret') {
     $p = $Blob.Split(':')
     if ($p.Count -ne 5 -or $p[0] -ne 'v1') { return $null }
     try {
         $salt = [Convert]::FromBase64String($p[1]); $iv = [Convert]::FromBase64String($p[2])
         $ct = [Convert]::FromBase64String($p[3]); $mac = [Convert]::FromBase64String($p[4])
     } catch { return $null }
-    $k = Get-ApiKeys $Secret $salt
+    $k = Get-ApiKeys $Secret $salt $Purpose
     $want = Get-ApiMac $k.Mac $salt $iv $ct
     if ($want.Length -ne $mac.Length) { return $null }
     $diff = 0
@@ -804,6 +814,108 @@ if ($InitApi) {
 }
 
 # ════════════════════════════════════════════════════════════════════════════
+#  SIGNATURE DES ARCHIVES — clé RSA rangée CHIFFRÉE dans deploy.json
+# ════════════════════════════════════════════════════════════════════════════
+# Même modèle que Toolbox et WSA (manifeste signé, clé publique épinglée dans
+# le client), mais la clé privée n'est pas un fichier en clair : elle est
+# chiffrée par le secret de déploiement (même schéma que la clé API, usage
+# « signing-key » séparé), et ne vit que dans deploy.json, sur ce poste.
+# Déchiffrée en mémoire à chaque publication, elle passe à build\signing.php
+# par l'ENTRÉE STANDARD : jamais sur une ligne de commande, jamais sur disque.
+$sigKeyId = [string] (Get-Cfg $cfg.signing.key_id 'smartermail-a')
+$sigEnc = [string] $cfg.signing.key_enc
+$updaterSrc = Join-Path $RepoRoot 'modules\servers\smartermail\lib\SmarterMailUpdater.php'
+
+# PHP pour build\signing.php : même choix que package.ps1 (deploy.json « php »,
+# sinon celui du PATH, sinon le plus récent de C:\php\*), avec openssl et zip.
+function Get-SignerPhp {
+    $exe = [string] (Get-Cfg $cfg.php '')
+    if ($exe -eq '') {
+        $cmd = Get-Command php -ErrorAction SilentlyContinue
+        if ($cmd) { $exe = $cmd.Source }
+        else {
+            $dirs = @(Get-ChildItem -Path 'C:\php' -Directory -ErrorAction SilentlyContinue |
+                Where-Object { Test-Path (Join-Path $_.FullName 'php.exe') } |
+                Sort-Object -Descending { [int] (($_.Name -replace '[^0-9]', '') + '000').Substring(0, 3) })
+            if ($dirs.Count -gt 0) { $exe = Join-Path $dirs[0].FullName 'php.exe' }
+        }
+    }
+    if ($exe -eq '' -or -not (Test-Path $exe)) { Die 'aucun php.exe pour build\signing.php (renseigner « php » dans deploy.json).' }
+    return $exe
+}
+
+function Invoke-Signer([string[]] $SignerArgs, [string] $Stdin = '') {
+    $exe = Get-SignerPhp
+    $a = @('-n', '-d', "extension_dir=$(Join-Path (Split-Path -Parent $exe) 'ext')",
+        '-d', 'extension=openssl', '-d', 'extension=zip', (Join-Path $RepoRoot 'build\signing.php')) + $SignerArgs
+    return Invoke-Native -FilePath $exe -ArgumentList $a -StandardInput $Stdin
+}
+
+function Get-SignerWhy($r) { return (($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim() }
+
+# ════════════════════════════════════════════════════════════════════════════
+#  --init-signing : créer (ou ré-épingler) la clé de signature
+# ════════════════════════════════════════════════════════════════════════════
+# Rejouable sans risque : si une clé est déjà enregistrée, elle n'est PAS
+# remplacée — seule sa clé publique est (ré)épinglée dans le module. Changer de
+# clé ferait refuser la mise à jour suivante par tout le parc : c'est une
+# rotation, à faire à la main (tools\DEPLOY.md).
+if ($InitSigning) {
+    Say 'Clé de signature des archives'
+    if (-not $ftpReady) { Die 'le secret de déploiement doit d''abord être validé par la connexion FTPS (compte initialisé par --init).' }
+
+    if ($sigEnc -ne '') {
+        $priv = Unprotect-ApiSecret $sigEnc $secret 'signing-key'
+        if ($null -eq $priv) { Die 'signing.key_enc ne se déchiffre pas avec ce secret de déploiement — rien n''a été modifié.' }
+        Ok "clé existante conservée : $sigKeyId (rien n'est régénéré)"
+        $pub = Invoke-Signer @('public') $priv
+        if ($pub.ExitCode -ne 0) { Die "clé enregistrée illisible : $(Get-SignerWhy $pub)" }
+        $pubPem = $pub.Out
+    } else {
+        $g = Invoke-Signer @('genkey', $sigKeyId)
+        if ($g.ExitCode -ne 0) { Die "génération impossible : $(Get-SignerWhy $g)" }
+        try { $kp = $g.Out | ConvertFrom-Json } catch { Die 'réponse de build\signing.php illisible — rien n''a été enregistré.' }
+        $priv = [string] $kp.private_pem
+        $pubPem = [string] $kp.public_pem
+        $blob = Protect-ApiSecret $priv $secret 'signing-key'
+        if ((Unprotect-ApiSecret $blob $secret 'signing-key') -ne $priv) { Die 'contrôle du chiffrement échoué — rien n''a été enregistré.' }
+
+        # deploy.json D'ABORD : une clé épinglée dont la partie privée serait
+        # perdue ne servirait à rien ; l'inverse se répare en relançant.
+        $raw = [System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8)
+        $block = "`"signing`": {`n        `"key_id`": `"$sigKeyId`",`n        `"key_enc`": `"$blob`"`n    }"
+        if ($raw -match '"signing"\s*:\s*\{[^{}]*\}') {
+            $raw = [regex]::Replace($raw, '"signing"\s*:\s*\{[^{}]*\}', { param($m) $block })
+        } else {
+            $end = $raw.LastIndexOf('}')
+            if ($end -lt 0) { Die 'deploy.json inattendu — rien n''a été enregistré.' }
+            $raw = $raw.Substring(0, $end).TrimEnd() + ",`n    $block`n}`n"
+        }
+        try { $chk = $raw | ConvertFrom-Json } catch { Die 'deploy.json deviendrait illisible — rien n''a été enregistré.' }
+        if ([string] $chk.signing.key_enc -ne $blob) { Die 'contrôle de deploy.json échoué — rien n''a été enregistré.' }
+        [System.IO.File]::WriteAllText($ConfigPath, $raw, (New-Object System.Text.UTF8Encoding($false)))
+        Ok "clé privée CHIFFRÉE enregistrée : $ConfigPath (signing.key_enc)"
+    }
+
+    $p = Invoke-Signer @('pin', $updaterSrc, $sigKeyId) $pubPem
+    if ($p.ExitCode -ne 0) { Die "épinglage impossible : $(Get-SignerWhy $p)" }
+    Ok $p.Out.Trim()
+    $c = Invoke-Signer @('check', $updaterSrc, $sigKeyId) $priv
+    if ($c.ExitCode -ne 0) { Die "contrôle croisé échoué : $(Get-SignerWhy $c)" }
+    Ok $c.Out.Trim()
+
+    Write-Host ''
+    Write-Host '  À faire maintenant :'
+    Write-Host '    1. Commiter modules\servers\smartermail\lib\SmarterMailUpdater.php (clé PUBLIQUE).'
+    Write-Host '       Les installations ne vérifient qu''avec les clés de LEUR version : la première'
+    Write-Host '       mise à jour vérifiée sera celle qui part DEPUIS une version contenant cette clé.'
+    Write-Host '    2. Sauvegarder deploy.json en lieu sûr : c''est la SEULE copie de la clé privée'
+    Write-Host '       (chiffrée — inutilisable sans le secret de déploiement). Perdue, il faudrait'
+    Write-Host '       une nouvelle clé, donc une rotation.'
+    exit 0
+}
+
+# ════════════════════════════════════════════════════════════════════════════
 #  ÉTAT EN LIGNE  (--check)
 # ════════════════════════════════════════════════════════════════════════════
 if ($Check) {
@@ -1102,6 +1214,67 @@ if ($ftpReady) {
 }
 
 # ════════════════════════════════════════════════════════════════════════════
+#  SIGNATURE — avant de construire : une clé absente ou inconnue du parc
+#  coûte une seconde, pas un encodage
+# ════════════════════════════════════════════════════════════════════════════
+# En publication réelle, chaque défaut est BLOQUANT : une archive non signée,
+# ou signée par une clé que le parc ne connaît pas, serait refusée par toutes
+# les installations. En essai (--dry-run), il n'est qu'un avis.
+$script:SigningPem = ''
+function Stop-Signing([string] $Why) {
+    if (-not $DryRun) { Die $Why }
+    Warn2 "$Why — essai seulement : archive NON signée."
+}
+
+if ($Offline) {
+    Note 'hors ligne : aucun secret saisi, archive NON signée (essai seulement).'
+} else {
+    Say "Signature des archives · key_id $sigKeyId"
+    if ($sigEnc -eq '') {
+        Stop-Signing 'aucune clé de signature — une fois : tools\deploy.bat --init-signing'
+    } elseif ($secret -eq '') {
+        Stop-Signing 'clé de signature enregistrée, mais le secret de déploiement n''a pas été saisi'
+    } else {
+        $pem = Unprotect-ApiSecret $sigEnc $secret 'signing-key'
+        if ($null -eq $pem) {
+            Stop-Signing 'signing.key_enc ne se déchiffre pas avec ce secret de déploiement (secret changé, ou valeur altérée)'
+        } else {
+            # 1. La clé est-elle épinglée dans le module qu'on s'apprête à construire ?
+            $c = Invoke-Signer @('check', $updaterSrc, $sigKeyId) $pem
+            if ($c.ExitCode -ne 0) {
+                Stop-Signing "clé non épinglée dans ce module : $(Get-SignerWhy $c)"
+            } else {
+                Ok 'clé déchiffrée en mémoire, épinglée dans le module construit'
+
+                # 2. Les installations EXISTANTES la connaissent-elles ? Elles
+                #    vérifient avec les clés de LEUR version : celle de la
+                #    release précédente (plus haut tag v* inférieur à celle-ci).
+                $prev = $null
+                foreach ($t in @((Invoke-Git @('tag', '--list', 'v*')).Out -split "`r?`n")) {
+                    $t = $t.Trim()
+                    if ($t -notmatch '^v(\d+\.\d+(\.\d+)*)$') { continue }
+                    $tv = [version] $Matches[1]
+                    if ($tv -lt [version] $version -and ($null -eq $prev -or $tv -gt $prev.V)) { $prev = @{ T = $t; V = $tv } }
+                }
+                $known = $true
+                if ($null -ne $prev) {
+                    $old = Invoke-Git @('show', "$($prev.T):modules/servers/smartermail/lib/SmarterMailUpdater.php")
+                    if ($old.ExitCode -ne 0 -or $old.Out -notmatch '@signing-keys-begin') {
+                        Note "$($prev.T) ne vérifie pas les signatures : la mise à jour depuis $($prev.T) ne sera pas vérifiée (vérification à partir de la suivante)."
+                    } elseif ($old.Out -match ("'" + [regex]::Escape($sigKeyId) + "'\s*=>")) {
+                        Ok "les installations en $($prev.T) connaissent cette clé : elles vérifieront l'archive"
+                    } else {
+                        $known = $false
+                        Stop-Signing "les installations en $($prev.T) ne connaissent PAS la clé « $sigKeyId » : elles refuseraient cette mise à jour"
+                    }
+                }
+                if ($known) { $script:SigningPem = $pem }
+            }
+        }
+    }
+}
+
+# ════════════════════════════════════════════════════════════════════════════
 #  CONSTRUCTION
 # ════════════════════════════════════════════════════════════════════════════
 Say 'Construction'
@@ -1138,6 +1311,13 @@ if ([string]::IsNullOrWhiteSpace($encoder)) {
 }
 $php = [string] (Get-Cfg $cfg.php '')
 if ($php -ne '') { $pkgArgs['Php'] = $php }
+# Clé privée EN MÉMOIRE (paramètre d'un script du même processus) : jamais
+# écrite, jamais visible dans la liste des processus.
+if ($script:SigningPem -ne '') {
+    $pkgArgs['SigningKeyPem'] = $script:SigningPem
+    $pkgArgs['SigningKeyId'] = $sigKeyId
+}
+if (-not $DryRun) { $pkgArgs['RequireSignature'] = $true }
 
 & $pkg @pkgArgs
 if ($LASTEXITCODE -ne 0) { Die 'La construction a échoué — rien n''a été publié.' }

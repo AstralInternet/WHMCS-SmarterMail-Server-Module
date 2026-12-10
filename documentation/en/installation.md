@@ -111,7 +111,7 @@ The badge on the **Licence** tab tells you: **"Update 1.29.0 available"**.
 3. In the dialog that opens, tick **"I have backed up the WHMCS database."**, then click **Update**.
 4. When it is done, the page reloads and confirms the installed version.
 
-The module downloads the archive, checks it **before** touching anything, keeps a copy of the current files, then replaces them. On any error, the original files are restored: the module is never left half-updated. The copy of the previous version is shown on the Licence tab (only the most recent one is kept, in the server's temporary directory, to save disk space).
+The module downloads the archive, verifies its **signature** (only an archive built and signed by the publisher is accepted — from 1.31.0), checks it **before** touching anything, keeps a copy of the current files, then replaces them. On any error, the original files are restored: the module is never left half-updated. The copy of the previous version is shown on the Licence tab (only the most recent one is kept, in the server's temporary directory, to save disk space).
 
 For the button to work, PHP must be able to **write** to `modules/servers/smartermail/` and `modules/addons/smartermail_billing/`, and have the `zip` and `curl` extensions. Otherwise the dialog says so and nothing is changed: use the manual method.
 

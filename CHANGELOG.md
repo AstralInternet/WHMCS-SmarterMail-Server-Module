@@ -10,6 +10,38 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [1.31.0] - non publiée
+
+### Ajouté — signature des archives (comme Toolbox et WSA)
+
+HTTPS protégeait le **transport**, pas la **source** : quiconque pouvait écrire sur le CDN
+(compte FTP, cPanel) ou contrôlait le serveur d'activation pouvait faire installer n'importe quel
+zip bien formé par le bouton de mise à jour. Désormais, seule une archive construite et signée sur
+le poste de déploiement est acceptée.
+
+- **Archive** : `manifest.json` (produit, version, `key_id`, sha256 de chaque fichier) +
+  `manifest.json.sig` (RSA-SHA256) à la racine du zip, produits par `build/package.ps1` sur
+  l'arborescence finale (encodée). CDN, serveur d'activation et `download-grant` inchangés.
+- **Module** : `SmarterMailUpdater::verifySignedEntries()`, appelée par `readArchive()` **avant**
+  toute écriture. Refus si l'archive n'est pas signée, si la clé n'est pas épinglée
+  (`SIGNING_KEYS`), si la signature est fausse, si produit ou version diffèrent (pas de rejeu),
+  ou si un seul fichier est modifié, ajouté ou retiré. RSA plutôt qu'Ed25519 : OpenSSL est
+  présent sur tout serveur WHMCS. L'extension `openssl` rejoint `zip` et `curl` dans les
+  prérequis du bouton.
+- **Clé privée** : générée par `tools\deploy.bat --init-signing`, rangée **chiffrée** dans
+  `deploy.json` (dossier `-private` du poste de déploiement) par le secret de déploiement, et
+  passée à `build/signing.php` par l'entrée standard — jamais en clair sur le disque. La clé
+  publique est épinglée dans `lib/SmarterMailUpdater.php`.
+- **Build** : l'archive est vérifiée par le code même du module (`signing.php verify`), puis par
+  le module **encodé** sous chaque Loader (`build/test-encoded.php`). Échec = archive supprimée.
+- **deploy** : en publication réelle, refuse sans clé, avec une clé non épinglée, ou avec une clé
+  inconnue de la release précédente (le parc refuserait la mise à jour).
+- `tools/test_updater.php` : 155 assertions (dont 11 attaques sur la signature, racine intacte
+  à chaque refus).
+
+> Les installations vérifient avec les clés de **leur** version : le passage 1.30.x → 1.31.0
+> n'est pas encore vérifié, tous les suivants le sont.
+
 ## [1.30.0] - non publiée
 
 ### Modifié — l'administration est en anglais

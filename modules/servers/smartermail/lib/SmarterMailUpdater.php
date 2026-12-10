@@ -15,7 +15,8 @@
  *    2. `download-grant` → URL signée, liée à l'IP de ce serveur, ~120 s
  *    3. téléchargement HTTPS dans un dossier de travail privé (0700)
  *    4. contrôle de l'archive AVANT d'écrire quoi que ce soit : chemins sûrs,
- *       fichiers indispensables présents, MODVersion = version demandée
+ *       SIGNATURE du manifeste (clé publique épinglée ci-dessous), empreinte
+ *       de chaque fichier, fichiers indispensables, MODVersion = version demandée
  *    5. contrôle des droits d'écriture sur CHAQUE fichier à remplacer
  *    6. copie de l'installation actuelle (zip) — pas de copie, pas de MAJ
  *    7. écriture fichier par fichier (remplacement atomique), points d'entrée
@@ -107,6 +108,42 @@ class SmarterMailUpdater
     /** Réglage global (mod_sm_settings) : trace de la dernière mise à jour. */
     public const LAST_KEY = 'update_last';
 
+    // =========================================================================
+    //  SIGNATURE DES ARCHIVES
+    // =========================================================================
+    //
+    //  Même modèle que Toolbox et WSA : `build/package.ps1` dépose à la racine
+    //  du zip un `manifest.json` (produit, version, key_id, sha256 de CHAQUE
+    //  fichier) et sa signature RSA-SHA256 `manifest.json.sig` (base64). La clé
+    //  PRIVÉE n'existe que sur le poste de déploiement, chiffrée dans
+    //  deploy.json (dossier -private) ; seule la clé PUBLIQUE est ici.
+    //
+    //  Ce que ça ferme : HTTPS protège le transport, pas la SOURCE. Quelqu'un
+    //  qui peut écrire sur le CDN (compte FTP, cPanel) ou qui contrôle le
+    //  serveur d'activation pourrait sinon faire installer n'importe quel zip
+    //  bien formé à tout le parc. Sans la clé privée, il ne peut plus.
+    //
+    //  RSA plutôt qu'Ed25519 : OpenSSL est présent sur tout serveur WHMCS,
+    //  sodium ne l'est pas toujours.
+
+    public const MANIFEST_FILE = 'manifest.json';
+
+    public const SIGNATURE_FILE = 'manifest.json.sig';
+
+    /**
+     * Clés publiques acceptées : key_id => PEM.
+     *
+     * Écrites par `tools\deploy.bat --init-signing`, entre les deux marqueurs —
+     * ne pas modifier ces lignes à la main. Plusieurs clés peuvent coexister
+     * (rotation) : une installation en version N vérifie l'archive N+1, donc
+     * une nouvelle clé doit être épinglée UNE version avant de signer avec.
+     * Liste vide = toute mise à jour refusée (le build le refuse aussi).
+     */
+    // @signing-keys-begin
+    public const SIGNING_KEYS = [
+    ];
+    // @signing-keys-end
+
     private SmarterMailActivation $activation;
 
     /** Racine WHMCS, en barres obliques. */
@@ -146,8 +183,22 @@ class SmarterMailUpdater
         if (!function_exists('curl_init')) {
             return 'the PHP "curl" extension is missing';
         }
+        if (!function_exists('openssl_verify')) {
+            return 'the PHP "openssl" extension is missing';
+        }
 
         return null;
+    }
+
+    /**
+     * Clés publiques acceptées. `protected` : point d'injection des tests, qui
+     * signent leurs archives avec une clé jetable.
+     *
+     * @return array<string,string> key_id => PEM
+     */
+    protected function signingKeys(): array
+    {
+        return self::SIGNING_KEYS;
     }
 
     /** Version installée, lue sur le disque de la racine mise à jour. */
@@ -405,7 +456,9 @@ class SmarterMailUpdater
                 'The downloaded archive is unreadable (ZipArchive code ' . var_export($rc, true) . '). Nothing was changed.');
         }
 
-        $files = [];
+        // TOUTES les entrées sont lues (README.md compris) : la signature couvre
+        // l'archive entière, pas seulement ce qui sera installé.
+        $entries = [];
         try {
             $n = $zip->numFiles;
             if ($n <= 0 || $n > self::MAX_ENTRIES) {
@@ -423,8 +476,8 @@ class SmarterMailUpdater
                     throw new SmarterMailUpdateException('archive',
                         'Archive rejected: forbidden path "' . $name . '". Nothing was changed.');
                 }
-                if (substr($name, -1) === '/' || !self::isInstallable($name)) {
-                    continue; // dossier, README.md, …
+                if (substr($name, -1) === '/') {
+                    continue; // dossier
                 }
 
                 $total += (int) $stat['size'];
@@ -437,10 +490,26 @@ class SmarterMailUpdater
                     throw new SmarterMailUpdateException('archive',
                         'Damaged archive: "' . $name . '" is unreadable. Nothing was changed.');
                 }
-                $files[$name] = $data;
+                if (isset($entries[$name])) {
+                    // Deux entrées du même nom : laquelle serait « la » signée ?
+                    throw new SmarterMailUpdateException('archive',
+                        'Archive rejected: duplicate entry "' . $name . '". Nothing was changed.');
+                }
+                $entries[$name] = $data;
             }
         } finally {
             $zip->close();
+        }
+
+        // La signature AVANT tout le reste : tant qu'elle n'est pas prouvée, le
+        // contenu de l'archive ne mérite aucune confiance.
+        self::verifySignedEntries($entries, $target, $this->signingKeys());
+
+        $files = [];
+        foreach ($entries as $name => $data) {
+            if (self::isInstallable($name)) {
+                $files[$name] = $data;
+            }
         }
 
         $missing = array_diff(self::ENTRY_POINTS, array_keys($files));
@@ -457,6 +526,97 @@ class SmarterMailUpdater
         }
 
         return $files;
+    }
+
+    /**
+     * Prouve que l'archive est celle que NOUS avons construite et signée.
+     *
+     * Public et statique : `build/signing.php verify` l'appelle tel quel sur
+     * l'archive produite (avant téléversement), et `build/test-encoded.php` sur
+     * l'archive extraite, avec le code ENCODÉ — une seule implémentation pour
+     * le build et pour le parc, qui ne peuvent donc pas diverger.
+     *
+     * Exige, dans cet ordre :
+     *   1. manifest.json + manifest.json.sig présents (pas de mode « non signé ») ;
+     *   2. key_id épinglé, signature RSA-SHA256 valide sur les octets EXACTS
+     *      de manifest.json ;
+     *   3. produit et version = ceux demandés (une vieille archive signée ne
+     *      peut pas être rejouée sous un autre numéro) ;
+     *   4. l'ensemble des fichiers de l'archive = l'ensemble du manifeste, et
+     *      chaque sha256 identique : rien d'ajouté, rien de retiré, rien de modifié.
+     *
+     * @param  array<string,string> $entries Toutes les entrées-fichiers de l'archive (nom => contenu)
+     * @param  array<string,string> $keys    key_id => clé publique PEM
+     * @throws SmarterMailUpdateException    raison « signature »
+     */
+    public static function verifySignedEntries(array $entries, string $version, array $keys): void
+    {
+        $fail = static function (string $why): void {
+            throw new SmarterMailUpdateException('signature',
+                'Archive rejected: ' . $why . ' It may have been altered after it was built. Nothing was changed.');
+        };
+
+        $manifestRaw = $entries[self::MANIFEST_FILE] ?? null;
+        $sigRaw = $entries[self::SIGNATURE_FILE] ?? null;
+        if (!is_string($manifestRaw) || !is_string($sigRaw)) {
+            $fail('it is not signed (manifest.json / manifest.json.sig missing).');
+        }
+        if ($keys === []) {
+            // Défaut de CONSTRUCTION, pas d'altération : le dire tel quel.
+            throw new SmarterMailUpdateException('signature',
+                'Archive rejected: no signing key is pinned in this version of the module, so the origin of '
+                . 'the update cannot be proven. Update manually from your client area. Nothing was changed.');
+        }
+
+        $manifest = json_decode($manifestRaw, true);
+        if (!is_array($manifest)) {
+            $fail('its manifest is unreadable.');
+        }
+
+        $keyId = $manifest['key_id'] ?? null;
+        if (!is_string($keyId) || !isset($keys[$keyId])) {
+            $fail('it is signed with an unknown key (' . (is_string($keyId) ? $keyId : '?') . ').');
+        }
+
+        $sig = base64_decode(trim($sigRaw), true);
+        $pub = @openssl_pkey_get_public($keys[$keyId]);
+        if ($sig === false || $sig === '' || $pub === false
+            || openssl_verify($manifestRaw, $sig, $pub, OPENSSL_ALGO_SHA256) !== 1) {
+            $fail('its signature is invalid.');
+        }
+
+        // ── Signature valide : le manifeste est le nôtre. Reste à prouver que
+        //    l'archive correspond au manifeste, octet pour octet.
+        if (($manifest['product'] ?? null) !== SmarterMailActivation::PRODUCT) {
+            $fail('it is signed for another product.');
+        }
+        if (($manifest['version'] ?? null) !== $version) {
+            $fail('it is signed for version ' . (is_string($manifest['version'] ?? null) ? $manifest['version'] : '?')
+                . ', not ' . $version . '.');
+        }
+
+        $listed = $manifest['files'] ?? null;
+        if (!is_array($listed) || $listed === []) {
+            $fail('its manifest lists no files.');
+        }
+
+        $present = $entries;
+        unset($present[self::MANIFEST_FILE], $present[self::SIGNATURE_FILE]);
+
+        foreach ($present as $name => $data) {
+            $want = $listed[$name] ?? null;
+            if (!is_string($want)) {
+                $fail('"' . $name . '" is not part of the signed release.');
+            }
+            if (!hash_equals(strtolower($want), hash('sha256', $data))) {
+                $fail('"' . $name . '" differs from the signed release.');
+            }
+        }
+        foreach (array_keys($listed) as $name) {
+            if (!array_key_exists((string) $name, $present)) {
+                $fail('"' . $name . '" is missing from the archive.');
+            }
+        }
     }
 
     /**

@@ -58,6 +58,20 @@
 .PARAMETER Strict
     Transforme les avertissements de fuite en erreurs.
 
+.PARAMETER SigningKeyPem
+    Clé PRIVÉE de signature (PEM), en mémoire — jamais un chemin : deploy.ps1
+    la déchiffre de deploy.json et la passe ici, elle ne touche jamais le
+    disque. L'archive reçoit à sa racine manifest.json (sha256 de chaque
+    fichier) et manifest.json.sig (RSA-SHA256), puis elle est vérifiée par le
+    code même du module (build\signing.php verify) avec les clés publiques
+    épinglées dans lib\SmarterMailUpdater.php. Échec = archive supprimée.
+
+.PARAMETER SigningKeyId
+    key_id de cette clé, tel qu'épinglé dans SmarterMailUpdater::SIGNING_KEYS.
+
+.PARAMETER RequireSignature
+    Refuse de construire sans clé de signature (publication réelle).
+
 .EXAMPLE
     .\build\package.ps1 -SkipEncode
     .\build\package.ps1
@@ -74,7 +88,10 @@ param(
     [string] $Php = '',
     [string[]] $RuntimeTests = @(),
     [switch] $SkipEncode,
-    [switch] $Strict
+    [switch] $Strict,
+    [string] $SigningKeyPem = '',
+    [string] $SigningKeyId = '',
+    [switch] $RequireSignature
 )
 
 $ErrorActionPreference = 'Stop'
@@ -537,6 +554,37 @@ if ($SkipEncode) {
 }
 
 # ════════════════════════════════════════════════════════════════════════════
+#  7 bis. SIGNATURE — sur l'arborescence FINALE (fichiers encodés)
+# ════════════════════════════════════════════════════════════════════════════
+# Le manifeste porte le sha256 de chaque fichier tel qu'il partira dans le zip :
+# il est donc calculé APRÈS l'encodage. Le module installé refuse toute archive
+# non signée, signée par une clé inconnue, ou dont un fichier diffère.
+$signer = Join-Path $PSScriptRoot 'signing.php'
+# php -n ne charge aucune extension : openssl (signer) et zip (vérifier) sont
+# chargées explicitement depuis le dossier ext\ du PHP retenu pour le lint.
+$phpExtArgs = @('-n', '-d', "extension_dir=$(Join-Path (Split-Path -Parent $phpExe) 'ext')",
+    '-d', 'extension=openssl', '-d', 'extension=zip')
+$signed = $false
+
+if ($SigningKeyPem -ne '') {
+    Write-Step "Signature (RSA-SHA256, key_id $SigningKeyId)"
+    if ($SigningKeyId -eq '') { Fail 'SigningKeyId requis avec SigningKeyPem.' }
+    # Clé privée sur l'ENTRÉE STANDARD : ni ligne de commande, ni disque.
+    $r = Invoke-Native -FilePath $phpExe -ArgumentList ($phpExtArgs + @($signer, 'sign', $stage, $Version, $SigningKeyId)) -StandardInput $SigningKeyPem
+    if ($r.ExitCode -ne 0) { Fail "signature impossible : $((($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim())" }
+    Write-Ok $r.Out.Trim()
+    foreach ($sigFile in @('manifest.json', 'manifest.json.sig')) {
+        $files += [pscustomobject]@{ Rel = $sigFile; Full = (Join-Path $stage $sigFile); Mode = 'signature' }
+    }
+    $signed = $true
+} elseif ($RequireSignature) {
+    Fail 'Clé de signature requise : une archive non signée serait refusée par tous les modules (tools\deploy.bat --init-signing).'
+} else {
+    Write-Step 'Signature IGNORÉE (aucune clé fournie)'
+    Write-Warn2 'Archive NON SIGNÉE : tout module 1.31.0 ou plus récent la refusera. Ne pas la publier.'
+}
+
+# ════════════════════════════════════════════════════════════════════════════
 #  8. ARCHIVE + MANIFESTE
 # ════════════════════════════════════════════════════════════════════════════
 Write-Step 'Archive'
@@ -590,6 +638,19 @@ if ($count -ne $files.Count) {
 }
 Write-Ok "$count entrées, toutes en « / » (déballage Linux correct)"
 
+# ── L'archive passe-t-elle la vérification du MODULE ? ──────────────────────
+# Même code que le parc (SmarterMailUpdater::readArchive), mêmes clés
+# publiques épinglées. Une clé non épinglée, une signature qui ne couvre pas
+# le zip réel : refus ici, plutôt qu'une mise à jour refusée chez chaque client.
+if ($signed) {
+    $r = Invoke-Native -FilePath $phpExe -ArgumentList ($phpExtArgs + @($signer, 'verify', $zipPath, $Version))
+    if ($r.ExitCode -ne 0) {
+        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+        Fail "le module REFUSERAIT cette archive — supprimée. $((($r.Out + ' ' + $r.Err) -replace '\s+', ' ').Trim())"
+    }
+    Write-Ok "vérifiée comme le module la vérifiera : $($r.Out.Trim())"
+}
+
 # ════════════════════════════════════════════════════════════════════════════
 #  8 bis. EXÉCUTION SOUS IONCUBE LOADER — l'archive elle-même, extraite
 # ════════════════════════════════════════════════════════════════════════════
@@ -611,7 +672,14 @@ if (-not $SkipEncode) {
                     continue
                 }
                 Write-Host "  $tPhp"
-                $r = Invoke-Native -FilePath $tPhp -ArgumentList @('-n', '-d', "zend_extension=$tLoader", $probe, $unz, $Version)
+                $rtArgs = @('-n', '-d', "zend_extension=$tLoader")
+                # openssl, si ce PHP l'a : test-encoded.php vérifie alors la
+                # signature avec le code ENCODÉ du module (sinon il le signale).
+                $tExt = Join-Path (Split-Path -Parent $tPhp) 'ext'
+                if (Test-Path (Join-Path $tExt 'php_openssl.dll')) {
+                    $rtArgs += @('-d', "extension_dir=$tExt", '-d', 'extension=openssl')
+                }
+                $r = Invoke-Native -FilePath $tPhp -ArgumentList ($rtArgs + @($probe, $unz, $Version))
                 $out = ($r.Out + $r.Err).TrimEnd()
                 if ($out -ne '') { $out -split "`r?`n" | ForEach-Object { Write-Host $_ } }
                 if ($r.ExitCode -ne 0) {
@@ -649,6 +717,8 @@ $manifest = [ordered]@{
     encoder     = $(if ($SkipEncode) { $null } else { "$(Split-Path -Leaf $encRoot) / $EncoderGeneration" })
     encoded     = (-not $SkipEncode.IsPresent)
     runtime_tested = @($runtimeTested)
+    signed      = $signed
+    signing_key_id = $(if ($signed) { $SigningKeyId } else { $null })
     file        = $ZipName
     sha256      = $sha
     size_bytes  = $zipInfo.Length

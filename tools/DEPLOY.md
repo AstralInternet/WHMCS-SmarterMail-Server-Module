@@ -6,6 +6,7 @@ Une commande : encoder, prouver que l'archive se charge, taguer et pousser
 ```
 tools\deploy.bat --init               une fois : sel + mot de passe du compte FTP
 tools\deploy.bat --init-api           une fois : clé API Admin, vérifiée puis chiffrée
+tools\deploy.bat --init-signing       une fois : clé de signature des archives, chiffrée + épinglée
 tools\deploy.bat --check              connexion FTPS + sonde d'écriture + état en ligne
 tools\deploy.bat stable --offline     encodage + tous les contrôles, sans réseau
 tools\deploy.bat stable --dry-run     idem + connexion FTPS testée, sans rien envoyer
@@ -44,10 +45,14 @@ secret ──PBKDF2──► mot de passe FTP ──► connexion FTPS testée E
 contrôles git ───► branche du canal, dépôt propre, tag v<version> libre, GitHub
 API Admin ───────► clé déchiffrée, signature acceptée (GET, lecture)
 archive déjà en ligne ? ──► refus immédiat, avant tout encodage
+clé de signature ─► déchiffrée en mémoire, épinglée dans le module construit ET
+                    dans la release précédente (sinon le parc refuserait)
 build\package.ps1 ──► dist\smartermail-<version>-php81.zip
        │               liste blanche, lint, fuites, encodage ionCube en BUNDLE
-       │               8.1 + 8.2, version lisible, puis l'archive extraite est
-       │               CHARGÉE sous chaque PHP + Loader configuré
+       │               8.1 + 8.2, version lisible, manifest.json + .sig SIGNÉS
+       │               (RSA-SHA256), archive vérifiée par le code du module,
+       │               puis extraite et CHARGÉE sous chaque PHP + Loader
+       │               (signature revérifiée par le module ENCODÉ)
        ├──► git tag -a v<version>  +  git push --atomic <branche> v<version>
        │               push impossible : PAUSE, le temps de pousser à la main
        ├──► FTPS ─────► <compte FTP>/<canal>/<archive>.part
@@ -195,6 +200,55 @@ arrête tout au même endroit. La signature est calculée par `deploy.ps1`
 lui-même (même chaîne que `VerifyHmacSignature` : horodatage, méthode, chemin,
 sha256 du corps).
 
+### 5. Clé de signature des archives
+
+Même modèle que Toolbox et WSA : l'archive porte à sa racine un `manifest.json`
+(produit, version, `key_id`, sha256 de **chaque** fichier) et sa signature
+RSA-SHA256 `manifest.json.sig`. Le module installé (1.31.0 et plus) refuse,
+**avant d'écrire quoi que ce soit**, toute archive non signée, signée par une
+clé qu'il ne connaît pas, ou dont un seul fichier diffère, manque ou s'ajoute.
+
+Ce que ça ferme : HTTPS protège le **transport**, pas la **source**. Sans
+signature, quiconque peut écrire sur le CDN (ce compte FTP, le cPanel de web17)
+ou contrôle le serveur d'activation pourrait faire installer n'importe quel zip
+bien formé à tout le parc.
+
+Une seule fois, **sur le poste de déploiement** :
+
+```powershell
+tools\deploy.bat --init-signing
+```
+
+Il demande le secret de déploiement (validé par la connexion FTPS), génère une
+paire RSA-2048 et :
+
+- écrit la clé **privée** dans `deploy.json` (`signing.key_enc`), **chiffrée**
+  par le secret de déploiement — même schéma que la clé API, usage séparé. Elle
+  n'existe nulle part ailleurs : ni dans le dépôt, ni en clair sur le disque ;
+- **épingle la clé publique** dans
+  `modules\servers\smartermail\lib\SmarterMailUpdater.php` (`SIGNING_KEYS`,
+  entre les marqueurs `@signing-keys`) — **à commiter**.
+
+Rejouable sans risque : une clé déjà enregistrée n'est jamais remplacée, sa clé
+publique est seulement réépinglée. **`deploy.json` est la seule copie de la clé
+privée** : le sauvegarder (inutilisable sans le secret de déploiement).
+
+À chaque publication, la clé est déchiffrée **en mémoire** et passée à
+`build\signing.php` par l'entrée standard — jamais sur une ligne de commande,
+jamais sur le disque. `build\signing.php verify` contrôle ensuite l'archive avec
+`SmarterMailUpdater::readArchive()`, le code même du module : ce que le build
+accepte, le parc l'accepte.
+
+**La première mise à jour vérifiée** part d'une version qui contient la clé :
+les installations vérifient avec les clés de **leur** version. Le passage
+1.30.x → 1.31.0 n'est donc pas encore vérifié ; tous les suivants le sont.
+
+**Rotation (à la main, rare)** : une installation en version N vérifie
+l'archive N+1 avec les clés de N. Il faut donc épingler la nouvelle clé dans une
+version N **signée encore par l'ancienne**, puis signer N+1 avec la nouvelle.
+deploy refuse de publier une archive signée par une clé que la release
+précédente ne connaît pas — c'est ce contrôle qui empêche de se tromper.
+
 ---
 
 ## Ce que deploy **refuse**
@@ -211,6 +265,9 @@ sha256 du corps).
 | Téléversement avant que commit **et** tag soient sur GitHub | la traçabilité ne doit pas dépendre du disque de ce poste |
 | Aucune clé API utilisable (ni `secret_enc`, ni `ASTRAL_API_SECRET`), clé indéchiffrable, ou signature refusée | la version serait en ligne mais jamais déclarée |
 | Archive qui ne se charge pas sous un Loader configuré | elle casserait chez le client |
+| Aucune clé de signature (`signing.key_enc`), clé indéchiffrable, ou non épinglée dans le module construit | archive non signée ou signée par une clé inconnue : refusée par tout le parc |
+| Clé de signature inconnue de la **release précédente** (plus haut tag `v*` inférieur) | les installations existantes refuseraient la mise à jour — voir la rotation |
+| Archive que le module refuserait (`build\signing.php verify`) | supprimée avant tout téléversement |
 | Archive du même nom déjà en ligne | un artefact publié ne doit pas changer sous les clients qui l'ont déjà (`--force` pour outrepasser) |
 | Relecture FTPS différente de l'original | la copie distante est supprimée ; une archive tronquée n'est jamais renommée à son nom officiel |
 | Archive téléchargeable publiquement | sortie en code `1` : le Document Root du CDN est à corriger |
@@ -285,7 +342,8 @@ versions restent en place** : c'est ce qui donne un sens à la fenêtre.
 # release/prod contient ce qu'il faut publier, tout est commité ;
 # lancé depuis main, deploy bascule sur release/prod et revient ensuite
 tools\deploy.bat --init-api            # une fois : clé API (key_id dans deploy.json)
-tools\deploy.bat stable --dry-run      # tout valider : FTPS, API, git, encodage
+tools\deploy.bat --init-signing        # une fois : clé de signature, puis commiter SmarterMailUpdater.php
+tools\deploy.bat stable --dry-run      # tout valider : FTPS, API, git, encodage, signature
 tools\deploy.bat stable                # tag + push + téléversement + déclaration
 tools\deploy.bat --check               # confirme ce qui est en ligne
 ```

@@ -87,6 +87,29 @@ namespace {
     check(class_exists('SmarterMailUpdater') && function_exists('_sm_updaterRun'),
         'mise à jour en un clic (lib/SmarterMailUpdater.php) chargée par l\'addon');
 
+    // Signature : vérifiée par le code ENCODÉ du module, sur l'archive extraite
+    // — exactement ce que fera une installation qui reçoit cette mise à jour.
+    if (is_file($root . '/manifest.json')) {
+        if (!function_exists('openssl_verify')) {
+            echo "    ---   signature non vérifiée ici (extension openssl absente de ce PHP)\n";
+        } else {
+            $entries = [];
+            $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $f) {
+                if ($f->isFile()) {
+                    $entries[substr(str_replace('\\', '/', $f->getPathname()), strlen($root) + 1)] = (string) file_get_contents($f->getPathname());
+                }
+            }
+            $why = '';
+            try {
+                SmarterMailUpdater::verifySignedEntries($entries, $expected, SmarterMailUpdater::SIGNING_KEYS);
+            } catch (\Throwable $e) {
+                $why = ' — ' . $e->getMessage();
+            }
+            check($why === '', 'signature vérifiée par le module encodé (' . count($entries) . ' fichiers)' . $why);
+        }
+    }
+
     $lang = glob($root . '/modules/servers/smartermail/lang/*.php') ?: [];
     $clear = array_filter($lang, fn ($f) => strpos((string) file_get_contents($f, false, null, 0, 20), 'ICB0') === false);
     check($lang !== [] && count($clear) === count($lang), 'lang/*.php restés en clair (' . count($lang) . ')');

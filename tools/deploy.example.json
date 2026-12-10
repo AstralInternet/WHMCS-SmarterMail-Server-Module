@@ -22,6 +22,9 @@
         "activation.base_url / key_id : API Admin (HMAC) qui déclare la release. Clé DÉDIÉE au déploiement, créée dans le backend (Clés API) avec l'IP publique de ce poste dans son allowlist — pas whmcs-prod, la clé du serveur WHMCS.",
         "activation.secret_enc : le secret de cette clé (sk_…), CHIFFRÉ par le secret de déploiement (PBKDF2 + AES-256 + HMAC). Ne pas le remplir à la main : une seule fois, tools\\deploy.bat --init-api (le vérifie auprès du serveur, puis l'écrit ici). La variable ASTRAL_API_SECRET, si elle est définie, l'emporte.",
         "",
+        "signing.key_id : identifiant de la clé de signature des archives (défaut smartermail-a). Sa clé PUBLIQUE est épinglée dans modules/servers/smartermail/lib/SmarterMailUpdater.php (SIGNING_KEYS) : le module installé refuse toute archive non signée par une clé épinglée dans SA version.",
+        "signing.key_enc : la clé PRIVÉE RSA, CHIFFRÉE par le secret de déploiement (même schéma que activation.secret_enc, usage séparé). Ne pas la remplir à la main : une seule fois, tools\\deploy.bat --init-signing (génère la paire, l'écrit ici, épingle la clé publique dans le module — à commiter). Ce fichier en est la SEULE copie : le sauvegarder.",
+        "",
         "git.branches : canal -> branche autorisée (\"\" = pas de contrôle).",
         "git.auto_pull : avant tout, git fetch puis AVANCE RAPIDE de la branche du canal sur GitHub (défaut true) : la version construite et comparée à ce qui est en ligne est la dernière. Jamais de fusion : divergence = refus. Branche extraite mise à jour = script relancé. false : un poste en retard est refusé en publication réelle.",
         "git.auto_switch : lancé depuis une autre branche (main), deploy extrait la branche du canal, relance le deploy.ps1 de cette branche, puis revient sur la branche de départ, réussite ou échec (défaut true). Refuse avec des modifications non commitées ; signale les commits de la branche de départ absents de celle du canal (ils ne partent pas). false : refus si l'on n'est pas sur la bonne branche.",
@@ -65,6 +68,10 @@
         "base_url": "https://activation.astral360.com",
         "key_id": "smartermail-deploy",
         "secret_enc": ""
+    },
+    "signing": {
+        "key_id": "smartermail-a",
+        "key_enc": ""
     },
     "git": {
         "remote": "origin",
