@@ -4,3 +4,4 @@ configuration.md
 billing.md
 client-area.md
 admin.md
+troubleshooting.md

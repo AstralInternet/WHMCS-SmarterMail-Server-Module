@@ -10,6 +10,7 @@ var SM_LANG_PRICE_INCL    = '{$lang.js_price_included|escape:"javascript"}';
 var SM_LANG_ALIAS_EMPTY   = '{$lang.js_alias_empty|escape:"javascript"}';
 var SM_LANG_FWD_EMPTY     = '{$lang.js_fwd_empty|escape:"javascript"}';
 var SM_LANG_BTN_REMOVE    = '{$lang.btn_remove|escape:"html"}';
+var SM_LANG_RTE_LINK      = '{$lang.rte_link_prompt|escape:"javascript"}';
 </script>
 <style>
 {literal}
@@ -84,7 +85,7 @@ var SM_LANG_BTN_REMOVE    = '{$lang.btn_remove|escape:"html"}';
     {else}{assign var="barCls" value="low"}{/if}
     <div class="sm-header-storage">
       {$lang.eu_usage_title} &mdash;
-      <strong style="color:#fff;">{$currentMB|number_format:2} Mo</strong> / {$maxMBInput} Mo ({$usagePct}%)
+      <strong style="color:#fff;">{$currentMB|number_format:2} {$lang.unit_mb}</strong> / {$maxMBInput} {$lang.unit_mb} ({$usagePct}%)
     </div>
     <div class="sm-progress">
       <div class="sm-progress-bar {$barCls}" style="width:{$usagePct}%;"></div>
@@ -92,7 +93,7 @@ var SM_LANG_BTN_REMOVE    = '{$lang.btn_remove|escape:"html"}';
   {else}
     <div class="sm-header-storage">
       {$lang.eu_usage_title} &mdash;
-      <strong style="color:#fff;">{$currentMB|number_format:2} Mo</strong>
+      <strong style="color:#fff;">{$currentMB|number_format:2} {$lang.unit_mb}</strong>
       <span style="opacity:.6;">/ {$lang.unlimited}</span>
     </div>
   {/if}
@@ -340,9 +341,6 @@ var SM_LANG_BTN_REMOVE    = '{$lang.btn_remove|escape:"html"}';
       <p class="sm-mdesc">
         {$lang.info_eas_desc}
       </p>
-      <p class="sm-mdesc">
-        Idéal pour iPhone et Android, sans configuration complexe.
-      </p>
       {if $easPrice > 0}
       <div style="margin-top:10px;padding:8px 12px;background:#e8eaf6;border-radius:4px;font-size:12px;color:#3949ab;font-weight:600;">
         <i class="fa fa-tag"></i> +{$easPrice|number_format:2} {$currencySymbol}{$lang.per_month}
@@ -365,9 +363,6 @@ var SM_LANG_BTN_REMOVE    = '{$lang.btn_remove|escape:"html"}';
     <div class="sm-mbody">
       <p class="sm-mdesc">
         {$lang.info_mapi_desc}
-      </p>
-      <p class="sm-mdesc">
-        Recommandé pour les utilisateurs Outlook en entreprise.
       </p>
       {if $mapiPrice > 0}
       <div style="margin-top:10px;padding:8px 12px;background:#e8eaf6;border-radius:4px;font-size:12px;color:#3949ab;font-weight:600;">
@@ -539,25 +534,25 @@ document.addEventListener('DOMContentLoaded', function() {
           <label class="sm-mlabel">{$lang.ar_message}</label>
           <div class="sm-rte" id="ar-rte">
             <div class="sm-rte-tb">
-              <button type="button" class="sm-rte-btn" title="Gras" onmousedown="return smRteCmd(event,'bold')"><b>B</b></button>
-              <button type="button" class="sm-rte-btn" title="Italique" onmousedown="return smRteCmd(event,'italic')"><i>I</i></button>
-              <button type="button" class="sm-rte-btn" title="Souligné" onmousedown="return smRteCmd(event,'underline')"><u>U</u></button>
-              <button type="button" class="sm-rte-btn" title="Barré" onmousedown="return smRteCmd(event,'strikeThrough')"><s>S</s></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_bold|escape}" onmousedown="return smRteCmd(event,'bold')"><b>B</b></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_italic|escape}" onmousedown="return smRteCmd(event,'italic')"><i>I</i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_underline|escape}" onmousedown="return smRteCmd(event,'underline')"><u>U</u></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_strike|escape}" onmousedown="return smRteCmd(event,'strikeThrough')"><s>S</s></button>
               <span class="sm-rte-sep"></span>
-              <label class="sm-rte-btn" title="Couleur du texte" style="position:relative"><span style="border-bottom:3px solid #e74c3c">A</span><input type="color" class="sm-rte-color" value="#000000" onmousedown="smRteSaveSel()" onchange="smRteColor('foreColor',this.value)"></label>
-              <label class="sm-rte-btn" title="Surlignage" style="position:relative"><span style="background:#f9e79f;padding:0 1px">A</span><input type="color" class="sm-rte-color" value="#ffff00" onmousedown="smRteSaveSel()" onchange="smRteColor('hiliteColor',this.value)"></label>
+              <label class="sm-rte-btn" title="{$lang.rte_color|escape}" style="position:relative"><span style="border-bottom:3px solid #e74c3c">A</span><input type="color" class="sm-rte-color" value="#000000" onmousedown="smRteSaveSel()" onchange="smRteColor('foreColor',this.value)"></label>
+              <label class="sm-rte-btn" title="{$lang.rte_highlight|escape}" style="position:relative"><span style="background:#f9e79f;padding:0 1px">A</span><input type="color" class="sm-rte-color" value="#ffff00" onmousedown="smRteSaveSel()" onchange="smRteColor('hiliteColor',this.value)"></label>
               <span class="sm-rte-sep"></span>
-              <button type="button" class="sm-rte-btn" title="Liste à puces" onmousedown="return smRteCmd(event,'insertUnorderedList')"><i class="fa fa-list-ul"></i></button>
-              <button type="button" class="sm-rte-btn" title="Liste numérotée" onmousedown="return smRteCmd(event,'insertOrderedList')"><i class="fa fa-list-ol"></i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_ul|escape}" onmousedown="return smRteCmd(event,'insertUnorderedList')"><i class="fa fa-list-ul"></i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_ol|escape}" onmousedown="return smRteCmd(event,'insertOrderedList')"><i class="fa fa-list-ol"></i></button>
               <span class="sm-rte-sep"></span>
-              <button type="button" class="sm-rte-btn" title="Aligner à gauche" onmousedown="return smRteCmd(event,'justifyLeft')"><i class="fa fa-align-left"></i></button>
-              <button type="button" class="sm-rte-btn" title="Centrer" onmousedown="return smRteCmd(event,'justifyCenter')"><i class="fa fa-align-center"></i></button>
-              <button type="button" class="sm-rte-btn" title="Aligner à droite" onmousedown="return smRteCmd(event,'justifyRight')"><i class="fa fa-align-right"></i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_left|escape}" onmousedown="return smRteCmd(event,'justifyLeft')"><i class="fa fa-align-left"></i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_center|escape}" onmousedown="return smRteCmd(event,'justifyCenter')"><i class="fa fa-align-center"></i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_right|escape}" onmousedown="return smRteCmd(event,'justifyRight')"><i class="fa fa-align-right"></i></button>
               <span class="sm-rte-sep"></span>
-              <button type="button" class="sm-rte-btn" title="Lien" onmousedown="return smRteLink(event)"><i class="fa fa-link"></i></button>
-              <button type="button" class="sm-rte-btn" title="Effacer la mise en forme" onmousedown="return smRteCmd(event,'removeFormat')"><i class="fa fa-eraser"></i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_link|escape}" onmousedown="return smRteLink(event)"><i class="fa fa-link"></i></button>
+              <button type="button" class="sm-rte-btn" title="{$lang.rte_clear|escape}" onmousedown="return smRteCmd(event,'removeFormat')"><i class="fa fa-eraser"></i></button>
               <span class="sm-rte-sep"></span>
-              <button type="button" class="sm-rte-btn" id="ar-rte-codebtn" title="Vue code HTML" onclick="smRteToggleCode()"><i class="fa fa-code"></i></button>
+              <button type="button" class="sm-rte-btn" id="ar-rte-codebtn" title="{$lang.rte_code|escape}" onclick="smRteToggleCode()"><i class="fa fa-code"></i></button>
             </div>
             {* nofilter : le corps est du HTML DÉJÀ ASSAINI côté serveur (_sm_sanitizeHtml).
                Sans nofilter, l'auto-échappement Smarty (escape_html de l'espace client WHMCS)
@@ -882,7 +877,7 @@ function smRteColor(cmd, val) {
 function smRteLink(ev) {
   if (ev && ev.preventDefault) ev.preventDefault();
   var ed = document.getElementById('ar-editor'); if (ed) ed.focus();
-  var url = prompt('Adresse du lien (https://…) :', 'https://');
+  var url = prompt(SM_LANG_RTE_LINK, 'https://');
   if (url) { try { document.execCommand('createLink', false, url); } catch (e) {} }
   smRteSync(); return false;
 }

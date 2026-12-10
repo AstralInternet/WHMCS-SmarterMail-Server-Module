@@ -122,7 +122,7 @@ function smartermail_MetaData(): array
         // Version du module — incrémenter à chaque déploiement en production
         // Format : MAJEUR.MINEUR.CORRECTIF  (ex: 1.0.1 pour un correctif, 1.1.0 pour une nouveauté)
         // Voir CHANGELOG.md à la racine du dépôt pour l'historique détaillé.
-        'MODVersion' => '2.0.1',
+        'MODVersion' => '2.0.2',
 
         // Version de l'API WHMCS utilisée (1.1 = compatibilité large)
         'APIVersion' => '1.1',
@@ -174,6 +174,8 @@ function smartermail_MetricProvider(array $params): object
  * WHMCS numérote les réglages par POSITION : ce menu, premier et unique, est donc
  * configoption1 (il était configoption24 en 1.x). Valeurs « #<id> » ; la page
  * produit recopie l'ancien choix au premier affichage (_sm_migratePlanSlot).
+ * « Aucun forfait » = « #0 » (SM_PLAN_NONE), jamais '' : WHMCS rend une clé vide
+ * avec value="#1", ce qui attribuait le forfait #1 sans que personne le voie.
  *
  * @return array Tableau de configuration des options du module
  */
@@ -184,7 +186,7 @@ function smartermail_ConfigOptions(): array
             'FriendlyName' => 'Plan',
             'Type'         => 'dropdown',
             'Options'      => _sm_configOptionPackageChoices(),
-            'Default'      => '',
+            'Default'      => SM_PLAN_NONE,
             'Description'  => implode(' ', [
                 'Select a plan created in the "SmarterMail — Plans" addon.',
                 'The plan sets everything for this product: billing, limits, DNS checks and termination.',

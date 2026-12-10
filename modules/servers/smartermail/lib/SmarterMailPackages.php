@@ -52,6 +52,15 @@ if (!defined('SM_DMARC_POLICIES')) {
     define('SM_DMARC_POLICIES', ['none', 'quarantine', 'reject']);
 }
 
+// Clé du choix « — Select a plan — » du menu « Plan » (2.0.2). JAMAIS '' : WHMCS ne
+// conserve pas une clé vide dans un menu à options associatives — il la rend avec
+// value="#1", si bien qu'un produit enregistré sans choix recevait en silence le
+// forfait #1 (constaté sur WHMCS 9.0). « #0 » suit le format « #<id> » des autres
+// options, que WHMCS rend tel quel, et se lit « aucun forfait » (id 0) partout.
+if (!defined('SM_PLAN_NONE')) {
+    define('SM_PLAN_NONE', '#0');
+}
+
 
 // ============================================================================
 //  FORME NORMALISÉE — défauts ultimes (dernier repli si tout échoue)
@@ -416,7 +425,9 @@ function _sm_parsePackageId(string $raw): int
  * Id du forfait choisi par un produit, depuis ses configoptions brutes :
  *
  *   configoption1 = « #<id> »  → ce forfait (menu « Plan », 2.0.0) ;
- *   configoption1 = ''         → aucun forfait (choix « — Select a plan — ») ;
+ *   configoption1 = « #0 »     → aucun forfait (choix « — Select a plan — », 2.0.2) ;
+ *   configoption1 = ''         → aucun forfait (produit jamais enregistré, ou
+ *                                choix vide d'avant 2.0.2) ;
  *   autre (nombre nu)          → produit 1.x pas encore migré : configoption1 est
  *                                encore l'ancien « Go par tranche » et le forfait
  *                                est en configoption24 (voir _sm_migratePlanSlot).
@@ -616,7 +627,10 @@ function _sm_migratePlanSlot(): void
 
 /**
  * Choix du menu « Plan » (seul réglage du produit, donc configoption1) :
- *   ['' => '— Select a plan —', '#<id>' => '#<id> — <nom>', …]
+ *   [SM_PLAN_NONE => '— Select a plan —', '#<id>' => '#<id> — <nom>', …]
+ *
+ * Le choix « aucun forfait » a la clé « #0 » (SM_PLAN_NONE), pas '' : WHMCS rend une
+ * clé vide avec value="#1" (voir SM_PLAN_NONE).
  *
  * Clé « #<id> » STABLE (WHMCS stocke la clé) → survit au renommage d'un forfait,
  * insensible aux virgules dans les noms, et distincte de l'ancien configoption1
@@ -630,7 +644,7 @@ function _sm_configOptionPackageChoices(): array
     // La page produit doit afficher le forfait déjà choisi en 1.x.
     _sm_migratePlanSlot();
 
-    $choices = ['' => '— Select a plan —'];
+    $choices = [SM_PLAN_NONE => '— Select a plan —'];
     try {
         _sm_ensurePackagesTable();
         $rows = Capsule::table('mod_sm_packages')

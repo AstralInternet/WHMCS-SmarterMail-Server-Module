@@ -409,6 +409,7 @@ namespace {
         $mk(497, 'smartermail', '',   (string) $idU),                   // 2.0 : « aucun » choisi
         $mk(498, 'smartermail', '#' . $idF, ''),                        // déjà au format 2.0
         $mk(499, 'cpanel',      '10', (string) $idU),                   // autre module
+        $mk(500, 'smartermail', '#0', (string) $idU),                   // 2.0.2 : « aucun » choisi
     ];
     $prod = function (int $id) {
         foreach (\WHMCS\Database\Capsule::$tables['tblproducts'] as $p) if ($p->id == $id) return $p;
@@ -424,17 +425,25 @@ namespace {
     ok($prod(497)->configoption1 === '', 'F6 choix vide : intact');
     ok($prod(498)->configoption1 === '#' . $idF, 'F6 déjà migré : intact');
     ok($prod(499)->configoption1 === '10', 'F6 autre module : intact');
+    ok($prod(500)->configoption1 === '#0', 'F6 « #0 » (aucun forfait, 2.0.2) : intact, configoption24 non reporté');
     ok(count(preg_grep('/moved to the "Plan" setting/', $GLOBALS['SM_TEST_LOG'])) === 2, 'F6 deux migrations journalisées');
 
-    ok(($choices[''] ?? null) === '— Select a plan —' && isset($choices['#' . $idU]) && !isset($choices[(string) $idU]),
-        'F6 menu « Plan » : choix vide + clés « #id »');
+    ok(($choices['#0'] ?? null) === '— Select a plan —' && isset($choices['#' . $idU]) && !isset($choices[(string) $idU]),
+        'F6 menu « Plan » : choix « aucun » + clés « #id »');
+    // 2.0.2 : WHMCS rend une clé '' avec value="#1" → plus jamais de clé vide.
+    ok(!array_key_exists('', $choices) && array_key_first($choices) === SM_PLAN_NONE,
+        'F6 menu « Plan » : aucune clé vide, « #0 » en premier');
+    ok(_sm_planIdFromConfig(['configoption1' => SM_PLAN_NONE, 'configoption24' => (string) $idU]) === 0,
+        'F6 « #0 » = aucun forfait (configoption24 ignoré)');
+    ok(_sm_planIdFromConfig(['configoption1' => '', 'configoption24' => '']) === 0,
+        'F6 choix vide d\'avant 2.0.2 : toujours aucun forfait');
     ok(!isset($choices['#' . $idDel]), 'F6 menu « Plan » : forfait supprimé absent');
     ok(_sm_packageFromServiceRow(serviceRow($prod(494)->configoption1, $prod(494)->configoption24))['_package_id'] === $idU,
         'F6 après migration : même forfait résolu');
 
     $tally = _sm_productPlanTally();
     ok(($tally[$idU] ?? 0) === 1 && ($tally[$idF] ?? 0) === 2 && count($tally) === 2,
-        'F6 décompte : #' . $idU . ' ×1, #' . $idF . ' ×2 (autre module et choix vide exclus)', json_encode($tally));
+        'F6 décompte : #' . $idU . ' ×1, #' . $idF . ' ×2 (autre module, choix vide et « #0 » exclus)', json_encode($tally));
 
     ok(_sm_deletePackage($idU) === false && _sm_getPackage($idU) !== null, 'F6 forfait utilisé : suppression refusée');
     ok(_sm_deletePackage($idG) === true, 'F6 forfait inutilisé : suppression acceptée');

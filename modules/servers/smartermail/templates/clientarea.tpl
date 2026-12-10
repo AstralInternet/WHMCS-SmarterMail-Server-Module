@@ -762,8 +762,9 @@
               </button>
               {if $totalProtoCost > 0}
               <div style="font-size:11px;color:#aaa;margin-top:2px;line-height:1.5;">
-                Stockage : {$currencySymbol}{$estimatedPrice|number_format:2}
-                + Protocoles : {$currencySymbol}{$totalProtoCost|number_format:2}
+                {capture assign=smAmtStorage}{$currencySymbol}{$estimatedPrice|number_format:2}{/capture}
+                {capture assign=smAmtProto}{$currencySymbol}{$totalProtoCost|number_format:2}{/capture}
+                {$lang.amount_breakdown|replace:'{storage}':$smAmtStorage|replace:'{protocols}':$smAmtProto}
               </div>
               {/if}
             {elseif $svcAmount > 0}
@@ -1644,11 +1645,11 @@
             {if $user._isRedirectOnly}
               <span class="sm-empty">—</span>
             {elseif $user._sizeGB >= 1}
-              {$user._sizeGB|number_format:2} <span style="color:#bbb;font-size:10px;">Go</span>
+              {$user._sizeGB|number_format:2} <span style="color:#bbb;font-size:10px;">{$lang.dash_storage_go}</span>
             {elseif $user._sizeMo > 0}
-              {$user._sizeMo|intval} <span style="color:#bbb;font-size:10px;">Mo</span>
+              {$user._sizeMo|intval} <span style="color:#bbb;font-size:10px;">{$lang.unit_mb}</span>
             {else}
-              {$user._sizeKo|intval} <span style="color:#bbb;font-size:10px;">Ko</span>
+              {$user._sizeKo|intval} <span style="color:#bbb;font-size:10px;">{$lang.unit_kb}</span>
             {/if}
           </div>
 

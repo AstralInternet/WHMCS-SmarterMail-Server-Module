@@ -10,7 +10,49 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
-## [2.0.1] - non publiée
+## [2.0.2] - non publiée
+
+### Corrigé — le choix « — Select a plan — » attribuait le forfait #1
+
+Dans *Module Settings* du produit, l'option « — Select a plan — » avait la clé `''`. WHMCS ne
+conserve pas une clé vide dans un menu à options associatives : il la rendait avec
+`value="#1"` (constaté sur WHMCS 9.0, pour tous les produits). Un produit enregistré sans choix
+explicite recevait donc **en silence le forfait #1** ; sur un produit déjà au forfait #1, deux
+options étaient marquées `selected`.
+
+- Le choix « aucun forfait » a maintenant la clé **`#0`** (constante `SM_PLAN_NONE`), au format
+  `#<id>` des autres options, et c'est la valeur par défaut du réglage. Elle se lit « aucun
+  forfait » partout : *Create* refusé avec message, facture laissée au prix du produit,
+  migration 1.x et décompte par forfait l'ignorent.
+- Un `configoption1` vide (produit jamais enregistré, ou avant 2.0.2) reste « aucun forfait ».
+- Les produits enregistrés **avant** 2.0.2 sans choisir de forfait ont pu recevoir le forfait #1
+  sans que personne le voie : vérifier le forfait de chaque produit SmarterMail.
+
+### Corrigé — textes français codés en dur dans l'espace client anglais
+
+Un client anglophone voyait encore du français à plusieurs endroits ; tout passe maintenant par
+`lang/english.php` et `lang/french.php` (593 clés de chaque côté) :
+
+- **Information du service** : « Stockage : … + Protocoles : … » sous le montant → clé
+  `amount_breakdown`.
+- **Liste des comptes courriel** : unités `Go` / `Mo` / `Ko` de la colonne d'espace → clés
+  `dash_storage_go`, `unit_mb`, `unit_kb`.
+- **Gestion d'une boîte** : unités `Mo` de la barre d'utilisation ; infobulles de la barre
+  d'outils du répondeur automatique (Gras, Italique… Vue code HTML) et invite du bouton Lien →
+  clés `rte_*`. Les deux phrases françaises ajoutées sous les descriptions EAS et MAPI sont
+  retirées (la description EAS dit déjà « Ideal for iPhone and Android »), comme dans la
+  création d'une boîte.
+- **Alias de domaine** : le bouton affichait « + + Domain Alias » (icône + texte) ; le « + »
+  est retiré du libellé.
+
+### Outils et documentation
+
+- `tools/test_billing_forfaits.php` : 82 assertions (+4 : aucune clé vide dans le menu,
+  « #0 » = aucun forfait, choix vide d'avant 2.0.2, produit « #0 » ni migré ni compté).
+- Documentation fr/en réécrite (achat, installation, forfaits avec exemples chiffrés,
+  facturation, espace client, administration, nouvelle page Dépannage/FAQ), avec captures.
+
+## [2.0.1] - 2026-12-10
 
 ### Ajouté — vérification manuelle des mises à jour
 

@@ -53,6 +53,9 @@ $_lang = [
     'dash_storage_tiers'   => 'Tier',
     'dash_storage_of'      => 'of',
     'dash_storage_go'      => 'GB',
+    // Size units (mailbox list, mailbox usage header)
+    'unit_mb'              => 'MB',
+    'unit_kb'              => 'KB',
     // (Step 4) Disk quota gauge
     'quota_label'          => 'Disk quota',
     'quota_near'           => 'You are approaching your disk quota limit.',
@@ -416,6 +419,22 @@ $_lang = [
     'ar_err_dates_order'       => 'The start date must be before the end date.',
     'ar_err_token'             => 'The auto-responder is not available for this mailbox right now.',
     'ar_err_save'              => 'Could not save the auto-responder.',
+    // Auto-responder editor toolbar (button tooltips)
+    'rte_bold'                 => 'Bold',
+    'rte_italic'               => 'Italic',
+    'rte_underline'            => 'Underline',
+    'rte_strike'               => 'Strikethrough',
+    'rte_color'                => 'Text colour',
+    'rte_highlight'            => 'Highlight',
+    'rte_ul'                   => 'Bulleted list',
+    'rte_ol'                   => 'Numbered list',
+    'rte_left'                 => 'Align left',
+    'rte_center'               => 'Centre',
+    'rte_right'                => 'Align right',
+    'rte_link'                 => 'Link',
+    'rte_clear'                => 'Clear formatting',
+    'rte_code'                 => 'HTML code view',
+    'rte_link_prompt'          => 'Link address (https://…):',
 
     // ── Placeholders ─────────────────────────────────────────────────────────
     'eu_alias_ph_ex'           => 'e.g.: info',
@@ -675,6 +694,8 @@ $_lang = [
     'proto_billing_detail_title'   => 'Billing Detail',
     'proto_billing_period'         => 'Period: ',
     'proto_billing_storage'        => 'Storage',
+    // Split of the estimated amount (Service Information, under Amount)
+    'amount_breakdown'             => 'Storage: {storage} + Protocols: {protocols}',
     'proto_billing_active_from'    => 'Active from ',
     'proto_billing_active_to'      => ' to ',
     'proto_billing_total'          => 'Estimated total',
@@ -813,7 +834,7 @@ $_lang = [
     'domain_alias_empty'            => 'No domain alias configured.',
 
     // ── Add button and modal ─────────────────────────────────────────────────
-    'domain_alias_add_btn'          => '+ Domain Alias',
+    'domain_alias_add_btn'          => 'Domain Alias',
     'domain_alias_add_title'        => 'Add a Domain Alias',
     'domain_alias_add_label'        => 'Domain name',
     'domain_alias_add_placeholder'  => 'example.ca',

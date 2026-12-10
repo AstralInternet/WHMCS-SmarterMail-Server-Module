@@ -4,8 +4,8 @@
         "fr": "SmarterMail — Hébergement courriel (WHMCS)"
     },
     "tagline": {
-        "en": "WHMCS provisioning module for SmarterMail: usage-based billing, EAS/MAPI add-ons, mailbox & alias self-service, and SPF/DMARC/Autodiscover DNS checks.",
-        "fr": "Module d'approvisionnement WHMCS pour SmarterMail : facturation à l'usage, options EAS/MAPI, libre-service des boîtes et alias, et vérifications DNS SPF/DMARC/Autodiscover."
+        "en": "WHMCS provisioning module for SmarterMail: reusable plans, usage-based billing, EAS/MAPI add-ons, customer self-service and SPF/DKIM/DMARC/Autodiscover checks.",
+        "fr": "Module d'approvisionnement WHMCS pour SmarterMail : forfaits réutilisables, facturation à l'usage, options EAS/MAPI, libre-service client et vérifications SPF/DKIM/DMARC/Autodiscover."
     },
     "icon": "✉️",
     "accent": "#7C5CCF",

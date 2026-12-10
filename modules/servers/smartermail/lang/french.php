@@ -56,6 +56,9 @@ $_lang = [
     'dash_storage_tiers'   => 'Tranche',
     'dash_storage_of'      => 'de',
     'dash_storage_go'      => 'Go',
+    // Unités de taille (liste des boîtes, en-tête d'utilisation de la boîte)
+    'unit_mb'              => 'Mo',
+    'unit_kb'              => 'Ko',
     // (Étape 4) Jauge de quota disque
     'quota_label'          => 'Quota disque',
     'quota_near'           => 'Vous approchez de la limite de votre quota disque.',
@@ -424,6 +427,22 @@ $_lang = [
     'ar_err_dates_order'       => 'La date de début doit précéder la date de fin.',
     'ar_err_token'             => 'Le répondeur automatique n\'est pas accessible pour cette boîte actuellement.',
     'ar_err_save'              => 'Impossible d\'enregistrer le répondeur automatique.',
+    // Barre d'outils de l'éditeur du répondeur (infobulles des boutons)
+    'rte_bold'                 => 'Gras',
+    'rte_italic'               => 'Italique',
+    'rte_underline'            => 'Souligné',
+    'rte_strike'               => 'Barré',
+    'rte_color'                => 'Couleur du texte',
+    'rte_highlight'            => 'Surlignage',
+    'rte_ul'                   => 'Liste à puces',
+    'rte_ol'                   => 'Liste numérotée',
+    'rte_left'                 => 'Aligner à gauche',
+    'rte_center'               => 'Centrer',
+    'rte_right'                => 'Aligner à droite',
+    'rte_link'                 => 'Lien',
+    'rte_clear'                => 'Effacer la mise en forme',
+    'rte_code'                 => 'Vue code HTML',
+    'rte_link_prompt'          => 'Adresse du lien (https://…) :',
     'err_label'                => 'Erreur :',
 
     // ── Messages d'erreur PHP visibles par le client ──────────────────────────
@@ -677,6 +696,8 @@ $_lang = [
     'proto_billing_detail_title'   => 'Détail de facturation',
     'proto_billing_period'         => 'Période : ',
     'proto_billing_storage'        => 'Stockage',
+    // Répartition du montant estimé (Information du service, sous Montant)
+    'amount_breakdown'             => 'Stockage : {storage} + Protocoles : {protocols}',
     'proto_billing_active_from'    => 'du ',
     'proto_billing_active_to'      => ' au ',
     'proto_billing_total'          => 'Total estimé',
@@ -815,7 +836,7 @@ $_lang = [
     'domain_alias_empty'            => 'Aucun alias de domaine configuré.',
 
     // ── Bouton d'ajout et modale ─────────────────────────────────────────────
-    'domain_alias_add_btn'          => '+ Alias de domaine',
+    'domain_alias_add_btn'          => 'Alias de domaine',
     'domain_alias_add_title'        => 'Ajouter un alias de domaine',
     'domain_alias_add_label'        => 'Nom de domaine',
     'domain_alias_add_placeholder'  => 'exemple.ca',

@@ -1,125 +1,249 @@
 ---
-title: Product configuration
-description: A SmarterMail product has one setting, its plan. What each plan field does, and what it implies for billing, customers and deliverability.
+title: Plans and global settings
+description: How to build SmarterMail plans in WHMCS — every field and what it implies for billing, customers and deliverability — the global settings, and ready-to-use plan examples.
 ---
 
-# Product configuration — the plan
+# Plans and global settings
 
-A SmarterMail product has **a single Module Setting: its plan** (Configuration → Products/Services → your product → *Module Settings* → **Plan**). Everything else — rates, disk and mailbox limits, DNS checks, termination — is defined in the **plan**, created in **Addons → SmarterMail — Plans**. Several products can share the same plan.
+A SmarterMail product in WHMCS has **a single module setting: its plan**. Everything that defines the offer lives in the plan: how it is billed, the disk and mailbox limits, which protocols customers may enable and at what price, which DNS records the client area checks, and what happens on termination.
 
-This page documents each plan field **and its implication** — what choosing a value actually does to billing, to what customers can do, and to deliverability checks. Fields are named by the exact label the plan editor shows.
+Plans are managed in **Addons → SmarterMail — Plans**. Several products can share the same plan: change the plan once and every product that uses it follows, for new and existing services alike.
 
-> **No plan, no service.** A product without a plan cannot be provisioned: *Create* is refused with a message. Its invoices are left at the product price, with no usage detail and no EAS/MAPI lines, and an entry is written to the activity log. A plan used by a product cannot be deleted.
+This page covers:
 
-> **Upgrading from 1.x.** Up to 1.x, the product had 23 individual settings and the plan was the 24th. In 2.0 those 23 settings are gone and the plan is the only one. The module moves each product's plan into it automatically the first time the addon page is opened after the update (or at the next daily cron). A product that had no plan must be given one.
+- [Managing plans](#managing-plans)
+- the four sections of a plan: [Quota and limits](#quota-and-limits), [MAPI and EAS protocols](#mapi-and-eas-protocols), [DNS](#dns), [Server](#server)
+- the [Global settings](#global-settings), shared by all plans
+- [Plan examples](#plan-examples), ready to copy
 
----
+> **All administration screens are in English.** The client area is shown in French or English, following each customer's language.
 
-## Billing
+## Managing plans
 
-Plan section *Quota and limits*. These fields define *what* is billed; the [Billing model](billing.md) explains *how* the invoice is assembled.
+The **Plans** tab lists your plans with their billing type, maximum disk space, maximum mailbox size and the number of products that use each one.
 
-| Field | Default | What it does — and the implication |
+![The list of plans](img/plans-list.png)
+
+- **Create a plan** opens an empty plan. Give it a name your team will recognise (customers never see it), fill in the sections, and click **Create the plan**.
+- **Edit** opens an existing plan. Changes apply immediately to every product that uses it. Disk limits, the mailbox cap and the outbound IP are pushed to SmarterMail the next time a service is created or changes product; billing settings apply from the next invoice.
+- The **delete** button is disabled while a product still uses the plan: choose another plan on those products first. A product without a plan can no longer be provisioned or billed.
+- **Expand all / Collapse all** opens or closes the four sections of the editor at once.
+
+## Quota and limits
+
+The first section defines **what is billed** and **how far customers can go**.
+
+![Plan editor — Quota and limits](img/plan-editor-quota.png)
+
+| Field | Default | What it does, and what it implies |
 |---|---|---|
-| **Billing type** | Usage-based | **Usage-based** — the product's recurring price is charged **once per started tranche** of disk usage, capped at the maximum space. **Flat** — the product's price as is; the maximum space is enforced by SmarterMail, which refuses anything beyond. |
-| **Billing tranche (GB)** | `10` | *(Usage-based only.)* Size of one disk-usage increment. *Implication:* with `10` and a `$6.00` price, a customer at 21 GB is billed 3 tranches = `$18.00`, shown as *"21.00 GB used of 30 GB billed"*. Smaller tranches = finer granularity but more line jumps. |
-| **Maximum disk space (GB)** | `0` | `0` = unlimited. Pushed to SmarterMail as the domain's size limit. *Implication:* in usage-based mode it also caps billing — a customer is never billed beyond it. |
+| **Plan name** | — | Internal name, shown in the plan list and in the product's *Plan* menu. |
+| **Billing type** | Usage-based | **Usage-based**: the product's monthly price is charged **once per started tranche** of disk space used, up to the maximum disk space. **Flat**: the product's price, unchanged, whatever the usage. In both cases the maximum disk space is applied in SmarterMail. See [Billing model](billing.md). |
+| **Billing tranche (GB)** | `10` | *Usage-based only.* The size of one billing increment. With `10` and a product price of $6.00, a domain using 21 GB pays 3 tranches, $18.00. Smaller tranches follow usage more closely; larger ones give customers more predictable invoices. |
+| **Maximum disk space (GB)** | `0` | `0` = unlimited. Otherwise, applied in SmarterMail as the domain's size limit, so SmarterMail refuses new mail beyond it. In usage-based mode, it also **caps the invoice**: a customer is never billed beyond the tranches it contains. |
+| **Max disk space per mailbox (GB)** | `0` | `0` = unlimited. The largest size a customer can give one mailbox. A mailbox requested as "unlimited" in the client area gets this size. |
+| **Number of email accounts** | `0` | `0` = unlimited. The number of mailboxes the domain may hold, enforced when the customer creates one. Use it to build tiered offers (5, 10, 25 mailboxes…). |
+| **Number of domain aliases** | `0` | `0` = the feature is **hidden** from the client area. Otherwise, how many [domain aliases](client-area.md#domain-aliases) the customer may add (another domain name delivering into the same mailboxes, e.g. `example.ca` → `example.com`). The limit is enforced by the server, not just the page. |
 
-> The recurring **price** lives on the product's *Pricing* tab, not in the plan — the plan only sets the **tranche size, the limits and the add-on rates**.
+> The **price** itself is not in the plan: it is the product's monthly price, on the product's *Pricing* tab. For a usage-based plan, enter the price of **one tranche**.
 
-## Limits
+## MAPI and EAS protocols
 
-Same section, *Quota and limits*.
+This section decides whether customers can turn on **ActiveSync (EAS)**, used by phones and tablets to synchronise mail, calendar and contacts, and **MAPI/Exchange**, used by Outlook in Exchange mode. It also sets what each one costs.
 
-| Field | Default | What it does — and the implication |
+![Plan editor — MAPI and EAS protocols](img/plan-editor-protocols.png)
+
+| Field | Default | What it does, and what it implies |
 |---|---|---|
-| **Max disk space per mailbox (GB)** | `0` | `0` = unlimited. Caps the size a customer can give a mailbox; an "unlimited" request from the client area becomes this cap. |
-| **Number of email accounts** | `0` | `0` = unlimited. Mailbox cap for the domain, enforced when creating mailboxes — lets you build tiered offers (e.g. a "5 mailboxes" product). |
-| **Number of domain aliases** | `0` | How many **domain aliases** the customer may add from the client area. A domain alias lets the primary domain's mailboxes also receive mail addressed to **another domain name** (e.g. `client.ca` → `client.com`). *Implication:* `0` **hides the feature entirely**; `N > 0` lets the customer add up to N. The limit is enforced server-side (PHP), so it can't be bypassed from the browser. |
+| **Offer ActiveSync (EAS) to clients** | ticked | Ticked: the EAS checkbox appears when a customer creates or edits a mailbox. Unticked: hidden; only you can enable EAS, directly in SmarterMail. |
+| **Offer MAPI/Exchange to clients** | ticked | Same, for MAPI. |
+| **EAS price / mailbox / month** | `0.00` | Added to the invoice for each mailbox with EAS enabled. `0` = EAS is free. |
+| **MAPI price / mailbox / month** | `0.00` | Added for each mailbox with MAPI enabled. `0` = MAPI is free. |
+| **Combined EAS+MAPI / month** | `0.00` | A discounted rate for a mailbox that has **both**. It **replaces** the two separate prices. `0` = the two prices are added up. |
+| **Billing threshold (days)** | `0` | How long a protocol must have been enabled during the billing period before it is billed. `0` = bill what is enabled at the moment the invoice is created. |
 
----
+**Offering and pricing are independent.** The *Offer* boxes control what customers **see**; the prices control what is **billed**. For example:
 
-## EAS / MAPI protocols
+- offered, price `0`: a free feature customers turn on themselves;
+- offered, price set: a paid add-on in self-service, the most common setup;
+- not offered, price set: a paid add-on that you enable on request, directly in SmarterMail. It is billed all the same.
 
-Plan section *MAPI and EAS protocols*. The section is hidden when **Plans → Global settings** says your SmarterMail licence doesn't include ActiveSync/MAPI: the offers are then hidden everywhere, and the prices are kept.
+**What the billing threshold implies.** Read this before setting it above `0`:
 
-| Field | Default | What it does — and the implication |
-|---|---|---|
-| **Offer ActiveSync (EAS) to clients** | on | **on** → the EAS checkbox appears when a customer creates/edits a mailbox; **off** → it's hidden and only an admin can enable EAS (via SmarterMail or the WHMCS admin). |
-| **Offer MAPI/Exchange to clients** | on | Same, for MAPI. |
-| **EAS price / mailbox / month** | `0.00` | Monthly fee added **per mailbox that has EAS enabled** (one invoice line each). `0` = EAS isn't billed. |
-| **MAPI price / mailbox / month** | `0.00` | Monthly fee per mailbox with MAPI (Outlook Exchange mode) enabled. `0` = MAPI isn't billed. |
-| **Combined EAS+MAPI / month** | `0.00` | Discounted rate when a mailbox has **both** EAS and MAPI. *Implication:* it **replaces** the two separate prices (no stacking). `0` = bill the two separate prices even when combined. |
+- **Time is cumulative.** Enabled 12 hours, disabled, then enabled again for 12 hours = 1 day: billable with a threshold of `1`. A short trial below the threshold is not billed.
+- **Billed once per period**, however many times the customer turns the protocol on and off.
+- **Deleting the mailbox does not avoid the charge.** A mailbox that crossed the threshold, then was deleted, still appears on the next invoice with its dates of use.
+- Customers see the rule in the mailbox form ("*If deactivated within 1 day(s), no charge applies*") and a **Grace period in progress** label in their billing detail until the threshold is reached.
 
-> **Why offering is separate from price:** you can *offer EAS for free* (offered, price `0`), or *bill EAS without letting customers self-enable it* (not offered, price set, admin enables it manually). The offering toggles control **UI visibility**; the prices control **billing**.
-
-## EAS / MAPI billing threshold
-
-| Field | Default | What it does |
-|---|---|---|
-| **Billing threshold (days)** | `0` | Minimum **cumulative** days a protocol must have been enabled within the billing period before it is billed for that month. |
-
-**Implications — read before changing:**
-
-- **Cumulative time.** Enabled 12 h + disabled + re-enabled 12 h = 1 day → billable at threshold `1`. Brief trials under the threshold are **not** billed.
-- **Idempotent.** A mailbox/protocol is billed **once per period**, even if toggled on/off many times.
-- **Deleted mailboxes still bill.** If a mailbox crossed the threshold and is then deleted, it is **still billed** on the next invoice with the active date range (*"Active from DD-MMM to DD-MMM"*) — so a customer can't avoid the charge by enabling, using, then deleting.
-- **`0` = live billing.** Bills on the **state at invoice time** (whatever is enabled the moment the invoice is generated).
-
----
+> This section disappears from the editor, and EAS/MAPI disappear from the client area, when the [global setting](#global-settings) *The SmarterMail server offers EAS / MAPI* is unticked. The prices you entered are kept.
 
 ## DNS
 
-Plan section *DNS*. The client-area DNS guide checks the customer's records and shows a green/red status for each.
+The client area checks each customer's DNS records and shows a green or red status for **SPF, DKIM, Autodiscover and DMARC**, with the exact records to add. This section tells it what to expect.
+
+![Plan editor — DNS](img/plan-editor-dns.png)
 
 ### SPF
 
 | Field | Default | What it does |
 |---|---|---|
-| **Primary SPF mechanism** | *(blank)* | The mechanism the customer **should add** (e.g. `include:mail.example.com` or `ip4:1.2.3.4`). This is the one **shown and recommended** in the DNS guide. |
-| **Secondary SPF mechanisms** | *(blank)* | Additional mechanisms **accepted as valid**, comma-separated (e.g. `include:old-mail.server.com, ip4:203.0.113.5`). |
+| **Primary SPF mechanism** | *(empty)* | The mechanism customers must add to their SPF record, e.g. `include:spf.mail.example.net` or `ip4:203.0.113.25`. It is the one shown and recommended in the client area. |
+| **Secondary SPF mechanisms** | *(empty)* | Other mechanisms also **accepted as valid**, separated by commas. They are never shown to customers. |
 
-SPF is considered **valid** if the **primary OR any secondary** mechanism is found in the customer's DNS. Only the primary is displayed; secondaries are used **for validation only**. Use them during **migrations / multi-server** setups so both old and new sending hosts validate while the customer transitions.
+SPF is valid when the domain's record contains the primary mechanism **or** any secondary one. Use secondary mechanisms during a **migration** or with **several outbound servers**, so customers who still have the old value are not flagged as broken.
 
 ### Autodiscover
 
-The dashboard verifies two records so Outlook / Apple Mail auto-configure: **CNAME/A** `autodiscover.{domain}` and **SRV** `_autodiscover._tcp.{domain}` on port **443**.
+Autodiscover lets Outlook, Apple Mail and phones configure themselves from the email address alone. The client area checks two records: a **CNAME** (or A) on `autodiscover.<domain>` and an **SRV** record `_autodiscover._tcp.<domain>` on port 443.
 
-| Field | Default | What it does — and the implication |
+| Field | Default | What it does |
 |---|---|---|
-| **Autodiscover host** | *(blank)* | Target expected for `autodiscover.{domain}`. **Blank → the WHMCS server Hostname.** Override only when Autodiscover should point at another name (e.g. a dedicated `mail.example.com`). |
-| **Autodiscover SRV target** | *(blank)* | Target expected for the SRV record (port 443 is forced). Blank → the WHMCS server Hostname. |
+| **Autodiscover host** | *(empty)* | The expected target of `autodiscover.<domain>`. Empty = the **Hostname** of the WHMCS server entry. |
+| **Autodiscover SRV target** | *(empty)* | The expected target of the SRV record (port 443). Empty = the same Hostname. |
 
 ### DMARC
 
-| Field | Default | What it does — and the implication |
+| Field | Default | What it does |
 |---|---|---|
-| **Check / suggest DMARC** | on | Shows the DMARC mini-card and checks the `_dmarc.{domain}` TXT record. Turn **off** for products where DMARC compliance is out of scope — a missing DMARC then won't flag the customer as having a problem. |
-| **Suggested DMARC policy** | `none` | Policy pre-selected in the DMARC generator. **`none`** = observation only (safest to start); **`quarantine`** = suspicious mail goes to spam; **`reject`** = blocked outright. |
+| **Check / suggest DMARC** | ticked | Shows the DMARC card and checks the `_dmarc.<domain>` record. Untick it for products where DMARC is out of scope: a missing record then no longer shows as a problem. |
+| **Suggested DMARC policy** | `none` | The policy pre-selected in the customer's DMARC builder. `none` = monitor only (the safe start), `quarantine` = suspicious mail goes to spam, `reject` = suspicious mail is refused. |
 
----
+### DKIM
+
+DKIM has no plan setting. The module tries to enable DKIM signing when the domain is created, and each customer can turn it on or off from the client area, which then displays the record to publish. See [Client area → DNS records](client-area.md#dns-records).
 
 ## Server
 
-Plan section *Server* — how the domain is created on SmarterMail.
+How the domain is created on SmarterMail, and what happens on termination.
 
-| Field | Default | What it does — and the implication |
+![Plan editor — Server](img/plan-editor-server.png)
+
+| Field | Default | What it does, and what it implies |
 |---|---|---|
-| **Domains path** | `C:\SmarterMail\Domains\` | Where the domain's files live on the Windows server. The domain name is appended (`…\Domains\client.com\`). *Implication:* must be a valid path on **that** server; a wrong path makes *Create* fail. |
-| **Outbound IP** | `default` | The IP used to send this domain's outbound mail. Keep `default` for the server's default IP; set a specific IP when you sell **dedicated sending IPs** (affects SPF/reputation). |
+| **Domains path** | `C:\SmarterMail\Domains\` | Where the domain's files are stored on the SmarterMail server. The domain name is appended (`…\Domains\example.com\`). It must be a valid path **on that server**, otherwise *Create* fails. |
+| **Outbound IP** | `default` | The IP address used to send this domain's mail. `default` = the server's default address. Enter a specific IP when you sell **dedicated sending IPs** (remember to include it in the SPF mechanism). |
+| **Delete the mail data on termination** | ticked | On *Terminate*: ticked, the domain **and all its mail** are deleted from SmarterMail; unticked, the domain is removed but its **files stay on disk**, for your own archiving or a grace period. Those files keep using disk space until you delete them. |
 
-## Termination
+## Global settings
 
-Same section, *Server*.
+The **Global settings** tab holds the settings shared by every plan.
 
-| Field | Default | What it does — and the implication |
+![Global settings](img/global-settings.png)
+
+### The SmarterMail server offers EAS / MAPI
+
+Untick it if your SmarterMail licence does not include ActiveSync or MAPI. The EAS/MAPI section then disappears from the plan editor and from the client area everywhere. Plan prices are kept, in case you enable it again later.
+
+### Password policy (all mailboxes)
+
+The rules applied whenever a customer creates a mailbox or changes its password, for **all plans**: **Minimum length** and whether an **uppercase letter**, a **lowercase letter**, a **digit** or a **special character** is required. The client area shows these rules live, and also refuses a password that contains the address's user name or the domain name.
+
+> **Keep it identical to SmarterMail's.** SmarterMail applies its own password requirements, set by the system administrator in SmarterMail. If the two differ, a password accepted by the client area can be refused by SmarterMail, or the reverse.
+
+### Name servers (pre-selects the DNS guide tab)
+
+The client area's [DNS guide](client-area.md#dns-guide) has a tab for **cPanel**, **Plesk**, your **own DNS manager** (*Client Area*) and **any other provider**. When a customer opens it, the module looks at the domain's NS records and opens the matching tab. List here, one per line, the name servers of each of your platforms.
+
+These lists only choose which tab opens first; they have no other effect. Clear a list to return to the default values, and replace the defaults with your own name servers.
+
+## Plan examples
+
+The examples below cover the most common offers. Build them in **Addons → SmarterMail — Plans**, then link each one to a product. The invoice amounts are calculated as described in [Billing model](billing.md).
+
+### Example 1: business email, billed on usage
+
+A domain pays for the storage it uses, with protocols as paid options.
+
+| Section | Field | Value |
 |---|---|---|
-| **Delete the mail data on termination** | on | On *Terminate*: **on** removes the domain **and all its mail/data** from SmarterMail; **off** removes the domain but **leaves the files on disk**. *Implication:* turn it off when you do your own archival or want a grace window before manual deletion — but those files keep using disk until you remove them. A product without a plan always keeps the files. |
+| Quota and limits | Billing type | Usage-based |
+| | Billing tranche (GB) | `10` |
+| | Maximum disk space (GB) | `100` |
+| | Max disk space per mailbox (GB) | `25` |
+| | Number of email accounts | `0` (unlimited) |
+| | Number of domain aliases | `2` |
+| MAPI and EAS | Offer EAS / Offer MAPI | ticked / ticked |
+| | EAS / MAPI / Combined | `2.00` / `3.00` / `4.50` |
+| | Billing threshold (days) | `1` |
+| DNS | Primary SPF mechanism | `include:spf.mail.example.net` |
+| | Check / suggest DMARC | ticked, policy `none` |
+| Product | Monthly price | **$6.00** (one 10 GB tranche) |
 
----
+A customer using **21 GB** with three mailboxes (one with EAS and MAPI, one with EAS only, one without) receives:
 
-## Password policy
+| Invoice line | Amount |
+|---|---|
+| Email hosting: 21.00 GB used · 3 tranches of 10 GB × $6.00 | $18.00 |
+| EAS + MAPI/Exchange: 1 mailbox × $4.50 | $4.50 |
+| ActiveSync (EAS): 1 mailbox × $2.00 | $2.00 |
+| **Total** | **$24.50** |
 
-Not per plan: one policy for the whole server, in **Plans → Global settings → Password policy (all mailboxes)** — *Minimum length*, *Require an uppercase letter*, *Require a lowercase letter*, *Require a digit*, *Require a special character*. The client area shows these rules and enforces them when a mailbox password is set or changed.
+The storage line never exceeds 10 tranches ($60.00), because the domain cannot store more than 100 GB.
 
-> **Keep it in sync with SmarterMail.** SmarterMail enforces its **own** password rules (Admin → Configuration → Password Requirements). If the two differ, customers will pass the client-area check and then be rejected by SmarterMail (or vice-versa). Use the **same values** on both sides.
+### Example 2: starter plan at a flat price
+
+A simple, predictable offer for small businesses, with no paid options.
+
+| Section | Field | Value |
+|---|---|---|
+| Quota and limits | Billing type | Flat |
+| | Maximum disk space (GB) | `10` |
+| | Max disk space per mailbox (GB) | `2` |
+| | Number of email accounts | `5` |
+| | Number of domain aliases | `0` (feature hidden) |
+| MAPI and EAS | Offer EAS / Offer MAPI | unticked / unticked |
+| | Prices | `0.00` |
+| Product | Monthly price | **$4.99** |
+
+Every invoice is $4.99. SmarterMail refuses new mail once the domain reaches 10 GB, and the client area refuses a sixth mailbox. Customers do not see the EAS and MAPI options.
+
+### Example 3: premium plan, Exchange included
+
+Outlook in Exchange mode and phone sync included in the price, for a higher flat fee.
+
+| Section | Field | Value |
+|---|---|---|
+| Quota and limits | Billing type | Flat |
+| | Maximum disk space (GB) | `50` |
+| | Max disk space per mailbox (GB) | `10` |
+| | Number of email accounts | `10` |
+| | Number of domain aliases | `1` |
+| MAPI and EAS | Offer EAS / Offer MAPI | ticked / ticked |
+| | EAS / MAPI / Combined | `0.00` / `0.00` / `0.00` |
+| DNS | Suggested DMARC policy | `quarantine` |
+| Product | Monthly price | **$19.99** |
+
+Customers enable EAS and MAPI on any mailbox themselves, at no extra cost; the invoice stays at $19.99.
+
+### Example 4: MAPI on request
+
+You want to bill Outlook/Exchange, but keep control over who gets it. Start from example 1 and change:
+
+| Field | Value |
+|---|---|
+| Offer MAPI/Exchange to clients | unticked |
+| MAPI price / mailbox / month | `3.00` |
+
+Customers no longer see the MAPI checkbox and must ask you. When you enable MAPI on a mailbox directly in SmarterMail, the next invoice bills it like any other MAPI mailbox. For a mailbox that already had a protocol before you installed the module, use **Sync MAPI/EAS** on the service so that its usage is tracked from the start of the period (see [Administration](admin.md#module-commands)).
+
+### Example 5: moving to a new outbound server
+
+You are replacing `mail-old.example.net` with `mail.example.net`. During the transition, customers who have not updated their SPF record yet should not see a red status.
+
+| Field | Value |
+|---|---|
+| Primary SPF mechanism | `include:spf.mail.example.net` |
+| Secondary SPF mechanisms | `include:spf.mail-old.example.net, ip4:198.51.100.10` |
+
+The client area recommends only the new mechanism, but accepts either one as valid. Empty the secondary field once the migration is finished.
+
+### Usage-based or flat?
+
+| | Usage-based | Flat |
+|---|---|---|
+| Invoice | Follows real storage, by tranche | Always the same |
+| Maximum disk space | Optional; caps both storage and invoice | Usually set: it is what the customer buys |
+| Best for | Growing businesses, archival use, large mailboxes | Small packages, resellers who sell a fixed price |
+| What to explain to customers | The tranche size and price | The storage limit |
+
+Both types can offer EAS and MAPI at a price, for free, or not at all.
