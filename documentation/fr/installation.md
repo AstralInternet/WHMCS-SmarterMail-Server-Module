@@ -104,10 +104,27 @@ Si *Create* échoue, les causes les plus courantes sont : mauvais identifiants s
 
 Le badge de l'onglet **Licence** vous prévient : **« MAJ 1.29.0 disponible »**.
 
+### En un clic, depuis WHMCS (à partir de la version 1.29.0)
+
+1. **Faites une sauvegarde de la base de données de WHMCS.**
+2. Ouvrez **Addons → SmarterMail — Forfaits → onglet Licence** et cliquez **Mettre à jour**.
+3. Dans la fenêtre qui s'ouvre, cochez **« J'ai sauvegardé la base de données de WHMCS »**, puis **Mettre à jour**.
+4. À la fin, la page se recharge et confirme la version installée.
+
+Le module télécharge l'archive, la contrôle **avant** de toucher à quoi que ce soit, garde une copie des fichiers actuels, puis remplace les fichiers. À la moindre erreur, les fichiers d'origine sont restaurés : le module n'est jamais laissé à moitié mis à jour. La copie de la version précédente est indiquée dans l'onglet Licence (les trois dernières sont conservées, dans le dossier temporaire du serveur).
+
+Pour que le bouton fonctionne, PHP doit pouvoir **écrire** dans `modules/servers/smartermail/` et `modules/addons/smartermail_billing/`, et disposer des extensions `zip` et `curl`. Sinon, la fenêtre l'indique et rien n'est modifié : utilisez la méthode manuelle.
+
+> L'autorisation de téléchargement est liée à l'adresse IP du serveur WHMCS. Si celui-ci sort sur Internet par plusieurs adresses IP, utilisez la méthode manuelle.
+
+### À la main
+
 1. Téléchargez la nouvelle archive depuis votre espace client (étape 2).
 2. Déballez-la à la racine de votre WHMCS, **par-dessus** l'installation existante.
 3. Rechargez l'onglet Licence : la version installée doit avoir changé.
 
-Vos réglages, forfaits et services ne sont pas touchés — seuls les fichiers du module sont remplacés.
+C'est la seule méthode pour passer d'une version 1.28.x à la 1.29.0, première à proposer le bouton.
+
+Dans les deux cas, vos réglages, forfaits et services ne sont pas touchés — seuls les fichiers du module sont remplacés.
 
 > Si le badge indique **« Hors support »**, une version plus récente existe mais votre fenêtre de mises à jour est échue. Renouvelez pour y accéder. Votre installation actuelle, elle, continue de fonctionner sans limitation.

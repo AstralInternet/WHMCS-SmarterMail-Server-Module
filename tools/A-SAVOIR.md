@@ -26,6 +26,7 @@
 | Endpoint `POST /api/v1/admin/releases` | ⚠️ absent du dépôt `Activation-Server` de ce poste (en retard sur la production) : forme supposée d'après `package.ps1`. deploy fait un `GET` de contrôle avant de construire : `401`/`403` arrête tout ; une autre réponse (route de lecture absente) n'est qu'un avertissement. ✅ 2026-12-09 : clé dédiée `smartermail-deploy` (IP `104.254.180.19`) acceptée par la production, `GET /api/v1/admin/releases?product=whmcs-smartermail` → `200`. ✅ 2026-12-09 : le `POST` a déclaré 1.28.0 à la première publication (relu par le `GET` de `--check`) |
 | Chaîne CDN (grant → fichier) | ✅ validée à la main : `200` / `403` falsifié / `404` absent |
 | Bout-en-bout WHMCS (clé → badge → refus hors fenêtre) | ❌ pas fait |
+| **Mise à jour en un clic** (1.29.0, `lib/SmarterMailUpdater.php` + onglet Licence) | ✅ 2026-12-10 sur banc : `tools/test_updater.php` (112 assertions, fausse racine, aucun réseau ; chaque refus et chaque panne d'écriture laissent la racine identique à l'octet près) ; fenêtre de confirmation et rechargement vérifiés dans un navigateur, mise à jour simulée. ❌ Pas jouée dans un vrai WHMCS, ni contre le vrai `download-grant` + CDN (grant lié à l'IP). Première occasion réelle : passer de 1.29.0 à la version suivante |
 | Hook `AfterModuleRenew` en vrai WHMCS | ❌ pas fait |
 
 **1.28.0 est publiée (2026-12-09).** Ce qui n'a pas encore tourné, c'est le

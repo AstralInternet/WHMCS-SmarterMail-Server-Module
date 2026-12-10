@@ -30,6 +30,8 @@ require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailPackages.php';
 // Licence du module : badge d'en-tête + onglet d'activation. Purement
 // informatif — aucune fonctionnalité de cette page n'en dépend.
 require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailActivation.php';
+// Mise à jour en un clic (onglet Licence), déclenchée par un administrateur.
+require_once __DIR__ . '/../../servers/smartermail/lib/SmarterMailUpdater.php';
 
 
 /**
@@ -161,6 +163,26 @@ textarea.smx-inp{resize:vertical;min-height:70px;}
 .smx-kv dt{color:#64748b;font-size:12.5px;font-weight:600;}
 .smx-kv dd{margin:0;color:#0f172a;font-weight:500;}
 .smx-key{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;}
+.smx [hidden]{display:none!important;}
+.smx-upd-cta{display:flex;align-items:center;gap:16px;margin-top:20px;padding:16px 18px;border:1px solid #bfdbfe;border-radius:14px;background:linear-gradient(180deg,#f5f9ff,#eef4ff);}
+.smx-upd-cta-txt{flex:1;font-size:14px;color:#1e3a8a;line-height:1.45;}
+.smx-upd-cta-txt strong{display:block;font-size:15px;color:#1e40af;}
+.smx-modal{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.55);backdrop-filter:blur(3px);}
+.smx-modal-box{width:100%;max-width:520px;background:#fff;border-radius:18px;box-shadow:0 24px 64px -12px rgba(15,23,42,.45);overflow:hidden;animation:smxPop .16s ease-out;}
+@keyframes smxPop{from{opacity:0;transform:translateY(8px) scale(.98);}to{opacity:1;transform:none;}}
+.smx-modal-head{display:flex;align-items:center;gap:14px;padding:22px 24px 6px;}
+.smx-modal-icon{width:42px;height:42px;flex:0 0 42px;border-radius:12px;background:#eff4ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18px;}
+.smx-modal-title{font-size:17px;font-weight:700;color:#0f172a;}
+.smx-modal-sub{font-size:13px;color:#64748b;margin-top:2px;}
+.smx-modal-body{padding:16px 24px 6px;font-size:14px;color:#334155;line-height:1.5;}
+.smx-modal-warn{display:flex;gap:12px;padding:14px 16px;margin-bottom:14px;border:1px solid #fde68a;border-radius:12px;background:#fffbeb;color:#78350f;}
+.smx-modal-warn i{color:#d97706;font-size:17px;margin-top:2px;}
+.smx-modal-warn p{margin:6px 0 0;}
+.smx-modal-state{display:flex;align-items:center;gap:14px;padding:18px 4px;}
+.smx-modal-state i{font-size:26px;}
+.smx-modal-err{padding:14px 16px;border:1px solid #fecaca;border-radius:12px;background:#fef2f2;color:#991b1b;white-space:pre-line;}
+.smx-modal-foot{display:flex;justify-content:flex-end;gap:10px;padding:16px 24px 22px;}
+.smx-btn[disabled]{opacity:.45;cursor:not-allowed;box-shadow:none;}
 @media(max-width:640px){.smx-g2,.smx-g3,.smx-g21{grid-template-columns:1fr;}
 .smx-head{flex-wrap:wrap;}.smx-head-right{margin-left:0;width:100%;}}
 </style>
@@ -182,6 +204,72 @@ function smxPlan(v){
   var w=document.getElementById('smx-tierwrap');
   if(w)w.style.display=(v==='usage')?'block':'none';
 }
+/* ── Mise à jour du module (onglet Licence) ──────────────────────────────
+   La requête de mise à jour tourne avec l'ANCIEN code (déjà compilé) : seul
+   un rechargement exécute la nouvelle version. D'où location.replace() à la
+   fin — replace, pas assign : « Précédent » ne doit pas ramener ici. */
+var smxUpdBusy=false;
+function smxUpdEl(id){return document.getElementById(id);}
+function smxUpdStep(s){
+  var m=smxUpdEl('smx-upd');if(!m)return;
+  var st=m.querySelectorAll('[data-step]');
+  for(var i=0;i<st.length;i++){st[i].hidden=(st[i].getAttribute('data-step')!==s);}
+  smxUpdEl('smx-upd-go').hidden=(s!=='confirm');
+  var c=smxUpdEl('smx-upd-cancel');
+  c.hidden=(s==='busy'||s==='done');
+  c.textContent=(s==='error')?'Fermer':'Annuler';
+}
+function smxUpdOpen(){
+  var m=smxUpdEl('smx-upd');if(!m)return;
+  var a=smxUpdEl('smx-upd-ack');a.checked=false;
+  smxUpdEl('smx-upd-go').disabled=true;
+  smxUpdStep('confirm');m.hidden=false;
+  document.body.style.overflow='hidden';
+  setTimeout(function(){a.focus();},30);
+}
+function smxUpdClose(){
+  if(smxUpdBusy)return;
+  var m=smxUpdEl('smx-upd');if(m)m.hidden=true;
+  document.body.style.overflow='';
+}
+function smxUpdLeave(e){e.preventDefault();e.returnValue='';return '';}
+function smxUpdFail(msg){smxUpdEl('smx-upd-err').textContent=msg;smxUpdStep('error');}
+function smxUpdRun(){
+  var m=smxUpdEl('smx-upd');
+  if(!m||smxUpdBusy||!smxUpdEl('smx-upd-ack').checked)return;
+  smxUpdBusy=true;smxUpdStep('busy');
+  window.addEventListener('beforeunload',smxUpdLeave);
+  var fd=new FormData();
+  fd.append('csrf',m.getAttribute('data-csrf'));
+  fd.append('action','runupdate');
+  fd.append('version',m.getAttribute('data-version'));
+  var end=function(){smxUpdBusy=false;window.removeEventListener('beforeunload',smxUpdLeave);};
+  fetch(m.getAttribute('data-url'),{method:'POST',body:fd,credentials:'same-origin',
+    headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/json'}})
+  .then(function(r){return r.text();})
+  .then(function(t){
+    var j=null;try{j=JSON.parse(t);}catch(e){}
+    end();
+    if(j&&j.ok){
+      smxUpdStep('done');
+      setTimeout(function(){
+        window.location.replace(m.getAttribute('data-reload')+'&updated='+encodeURIComponent(j.to)
+          +(j.opcache_refused?'&opc=1':''));
+      },1200);
+    }else{
+      smxUpdFail(j&&j.message?j.message:'Réponse inattendue de WHMCS (session expirée ?). '
+        +'La mise à jour a pu être interrompue : rechargez la page pour vérifier la version installée.');
+    }
+  })
+  .catch(function(){
+    end();
+    smxUpdFail('La connexion avec WHMCS a été interrompue. Rechargez la page pour vérifier la version installée.');
+  });
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')smxUpdClose();});
+document.addEventListener('change',function(e){
+  if(e.target&&e.target.id==='smx-upd-ack'){smxUpdEl('smx-upd-go').disabled=!e.target.checked;}
+});
 </script>
 HTML;
 }
@@ -195,6 +283,27 @@ HTML;
 function _sm_billing_h($s): string
 {
     return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+}
+
+/**
+ * Répond en JSON et TERMINE la requête.
+ *
+ * WHMCS capte la sortie de `_output()` dans un tampon pour l'insérer dans sa
+ * page d'administration : on vide ces tampons, sinon la réponse serait du HTML
+ * enveloppant notre JSON.
+ */
+function _sm_billing_json(array $payload): void
+{
+    while (ob_get_level() > 0) {
+        @ob_end_clean();
+    }
+    if (!headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+    }
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
 }
 
 /** Alerte moderne (success / danger / warning / info). */
@@ -264,7 +373,8 @@ function _sm_billing_licenseBadge(array $st): array
         return ['MAJ ' . $st['target'] . ' disponible', 'ok',
             'Vous utilisez la version ' . $st['installed'] . '. La ' . $st['target']
             . ' est couverte par votre licence' . ($st['support_expires_at']
-                ? ' (jusqu\'au ' . $st['support_expires_at'] . ')' : '') . '.'];
+                ? ' (jusqu\'au ' . $st['support_expires_at'] . ')' : '') . '. '
+            . 'Installez-la depuis l\'onglet Licence.'];
     }
 
     return ['Actif' . $until, 'ok',
@@ -329,6 +439,7 @@ function _sm_billing_licenseForm(string $csrf): string
 {
     $st = _sm_activationStatus();
     [$label, $tone, $hint] = _sm_billing_licenseBadge($st);
+    $modal = '';
 
     $h = '<div class="smx-card">'
         . '<div class="smx-card-head">'
@@ -371,7 +482,47 @@ function _sm_billing_licenseForm(string $csrf): string
         default            => 'Indéterminé — statut de licence inconnu.',
     };
     $h .= '<dt>Mises à jour</dt><dd style="font-weight:400;">' . $updateText . '</dd>';
+
+    // Trace de la dernière mise à jour faite d'ici, et où retrouver la copie
+    // de la version précédente — le premier réflexe si la nouvelle déplaît.
+    $last = _sm_updaterLast();
+    if ($last !== null) {
+        $h .= '<dt>Dernière mise à jour</dt><dd style="font-weight:400;">'
+            . _sm_billing_h($last['from']) . ' → <strong>' . _sm_billing_h($last['to']) . '</strong>'
+            . ($last['at'] > 0 ? ', le ' . _sm_billing_h(date('Y-m-d H:i', $last['at'])) : '');
+        if ($last['backup'] !== '') {
+            $h .= is_file($last['backup'])
+                ? '<p class="smx-hint">Copie des fichiers de la version précédente : <code>'
+                    . _sm_billing_h($last['backup']) . '</code></p>'
+                : '<p class="smx-hint">La copie de la version précédente n\'existe plus '
+                    . '(dossier temporaire du serveur nettoyé).</p>';
+        }
+        $h .= '</dd>';
+    }
     $h .= '</dl>';
+
+    // ── Mise à jour en un clic ──────────────────────────────────────────────
+    // Proposée seulement quand la licence est active ET qu'une version plus
+    // récente est couverte : le serveur refuserait l'archive dans tout autre
+    // cas, inutile d'offrir un bouton voué à l'échec.
+    if ($st['license'] === 'active' && $st['update'] === 'update_available' && $st['target'] !== null) {
+        $missing = SmarterMailUpdater::missingRequirement();
+        if ($missing !== null) {
+            $h .= '<div style="margin-top:18px;">' . _sm_billing_alert('info',
+                'Mise à jour automatique indisponible : ' . $missing . ' sur ce serveur. '
+                . 'Téléchargez la version ' . $st['target'] . ' depuis votre espace client et '
+                . 'déballez-la à la racine de WHMCS.') . '</div>';
+        } else {
+            $h .= '<div class="smx-upd-cta">'
+                . '<div class="smx-upd-cta-txt"><strong>Version ' . _sm_billing_h($st['target']) . ' disponible</strong>'
+                . 'Installation directe depuis WHMCS — téléchargement, contrôle et remplacement des fichiers.</div>'
+                . '<button type="button" class="smx-btn smx-btn-primary" onclick="smxUpdOpen()">'
+                . '<i class="fas fa-download"></i> Mettre à jour</button>'
+                . '</div>';
+            // Rendue HORS de la carte (overflow:hidden), en fin de vue.
+            $modal = _sm_billing_updateModal($csrf, (string) $st['installed'], (string) $st['target']);
+        }
+    }
 
     if ($st['stale'] && $st['license'] !== 'not_activated') {
         $h .= '<div style="margin-top:18px;">' . _sm_billing_alert(
@@ -418,7 +569,71 @@ function _sm_billing_licenseForm(string $csrf): string
         . '</form>'
         . '</div></div>';
 
-    return $h;
+    return $h . $modal;
+}
+
+/**
+ * Fenêtre de confirmation de la mise à jour (maison : aucune dépendance au
+ * Bootstrap de WHMCS, dont la version change d'une version de WHMCS à l'autre).
+ *
+ * La sauvegarde de la BASE est exigée par une case à cocher : la copie
+ * automatique ne couvre que les FICHIERS du module, alors que la nouvelle
+ * version peut faire évoluer ses tables dès son premier chargement.
+ */
+function _sm_billing_updateModal(string $csrf, string $installed, string $target): string
+{
+    $base = 'addonmodules.php?module=smartermail_billing';
+
+    return '<div class="smx-modal" id="smx-upd" hidden role="dialog" aria-modal="true" aria-labelledby="smx-upd-title"'
+        . ' data-url="' . _sm_billing_h($base) . '"'
+        . ' data-reload="' . _sm_billing_h($base . '&view=license') . '"'
+        . ' data-csrf="' . _sm_billing_h($csrf) . '"'
+        . ' data-version="' . _sm_billing_h($target) . '"'
+        . ' onclick="if(event.target===this)smxUpdClose();">'
+        . '<div class="smx-modal-box">'
+        . '<div class="smx-modal-head">'
+        . '<div class="smx-modal-icon"><i class="fas fa-download"></i></div>'
+        . '<div><div class="smx-modal-title" id="smx-upd-title">Mettre à jour vers la version '
+        . _sm_billing_h($target) . '</div>'
+        . '<div class="smx-modal-sub">Version installée : ' . _sm_billing_h($installed) . '</div></div>'
+        . '</div>'
+        . '<div class="smx-modal-body">'
+
+        // ── Étape 1 : confirmation ──
+        . '<div data-step="confirm">'
+        . '<div class="smx-modal-warn"><i class="fas fa-database"></i><div>'
+        . '<strong>Faites une sauvegarde de votre base de données avant de continuer.</strong>'
+        . '<p>La mise à jour remplace les fichiers du module ; à son premier chargement, la nouvelle '
+        . 'version peut faire évoluer ses tables. Une copie des fichiers actuels est faite '
+        . 'automatiquement — pas de la base de données.</p>'
+        . '</div></div>'
+        . '<label class="smx-chk"><input type="checkbox" id="smx-upd-ack"> '
+        . 'J\'ai sauvegardé la base de données de WHMCS.</label>'
+        . '</div>'
+
+        // ── Étape 2 : en cours ──
+        . '<div data-step="busy" hidden><div class="smx-modal-state">'
+        . '<i class="fas fa-spinner fa-spin" style="color:#2563eb;"></i>'
+        . '<div><strong>Mise à jour en cours…</strong><br>'
+        . 'Téléchargement, contrôle de l\'archive et remplacement des fichiers. Ne fermez pas cette page.</div>'
+        . '</div></div>'
+
+        // ── Étape 3 : terminé ──
+        . '<div data-step="done" hidden><div class="smx-modal-state">'
+        . '<i class="fas fa-check-circle" style="color:#059669;"></i>'
+        . '<div><strong>Mise à jour terminée.</strong><br>Rechargement de la page pour activer la nouvelle version…</div>'
+        . '</div></div>'
+
+        // ── Échec ──
+        . '<div data-step="error" hidden><div class="smx-modal-err" id="smx-upd-err"></div></div>'
+
+        . '</div>'
+        . '<div class="smx-modal-foot">'
+        . '<button type="button" class="smx-btn smx-btn-ghost" id="smx-upd-cancel" onclick="smxUpdClose()">Annuler</button>'
+        . '<button type="button" class="smx-btn smx-btn-primary" id="smx-upd-go" onclick="smxUpdRun()" disabled>'
+        . '<i class="fas fa-download"></i> Mettre à jour</button>'
+        . '</div>'
+        . '</div></div>';
 }
 
 
@@ -906,6 +1121,24 @@ function smartermail_billing_output($vars)
     $csrf   = (string) $_SESSION['sm_billing_csrf'];
     $notice = '';
 
+    // ── Mise à jour du module : appel AJAX de la fenêtre de confirmation ────
+    // Traité AVANT tout rendu, et répond en JSON (la fonction ne revient pas).
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'runupdate') {
+        if (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
+            _sm_billing_json(['ok' => false, 'code' => 'csrf',
+                'message' => 'Jeton de sécurité invalide. Rechargez la page et réessayez.']);
+        }
+        // La version CONFIRMÉE par l'admin : le serveur peut en proposer une
+        // autre entre l'affichage et le clic, on refuse alors plutôt que
+        // d'installer une version que personne n'a validée.
+        $confirmed = (string) ($_POST['version'] ?? '');
+        if (preg_match('/^[0-9]+(\.[0-9]+)*$/', $confirmed) !== 1) {
+            _sm_billing_json(['ok' => false, 'code' => 'version',
+                'message' => 'Version à installer manquante. Rechargez la page et réessayez.']);
+        }
+        _sm_billing_json(_sm_updaterRun($confirmed));
+    }
+
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
             $notice = _sm_billing_alert('danger', 'Jeton de sécurité invalide. Rechargez la page et réessayez.');
@@ -1007,6 +1240,24 @@ function smartermail_billing_output($vars)
     // l'admin chercher où vérifier que ça a marché.
     if (($_POST['action'] ?? '') === 'activatelicense') {
         $view = 'license';
+    }
+
+    // Retour de la mise à jour : CETTE requête est la première à exécuter le
+    // nouveau code. On confirme ce qu'elle voit réellement, plutôt que de
+    // répéter ce que la requête précédente (l'ancien code) a annoncé.
+    if ($view === 'license' && isset($_GET['updated'])
+        && preg_match('/^[0-9]+(\.[0-9]+)*$/', (string) $_GET['updated']) === 1) {
+        $wanted = (string) $_GET['updated'];
+        $now    = (string) (_sm_activationStatus()['installed'] ?? '');
+        $notice .= $now === $wanted
+            ? _sm_billing_alert('success', 'Mise à jour terminée : la version ' . $wanted . ' est installée et active.')
+            : _sm_billing_alert('warning', 'Les fichiers de la version ' . $wanted . ' ont été installés, mais '
+                . 'la version en service est encore la ' . $now . '. Rechargez la page dans quelques secondes ; '
+                . 'si rien ne change, videz le cache OPcache (redémarrage de PHP-FPM).');
+        if (!empty($_GET['opc']) && $now === $wanted) {
+            $notice .= _sm_billing_alert('info', 'OPcache n\'a pas pu être vidé par le module (opcache.restrict_api). '
+                . 'Si un comportement de l\'ancienne version persiste, redémarrez PHP-FPM.');
+        }
     }
 
     $body = $notice;

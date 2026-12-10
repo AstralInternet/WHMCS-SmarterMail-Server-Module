@@ -104,10 +104,27 @@ If *Create* fails, the most common causes are: wrong sysadmin credentials, the R
 
 The badge on the **Licence** tab tells you: **"Update 1.29.0 available"**.
 
+### In one click, from WHMCS (from version 1.29.0)
+
+1. **Back up your WHMCS database.**
+2. Open **Addons → SmarterMail — Forfaits → Licence tab** and click **Mettre à jour** (Update).
+3. In the dialog that opens, tick the box confirming you backed up the WHMCS database, then click **Mettre à jour**.
+4. When it is done, the page reloads and confirms the installed version.
+
+The module downloads the archive, checks it **before** touching anything, keeps a copy of the current files, then replaces them. On any error, the original files are restored: the module is never left half-updated. The copy of the previous version is shown on the Licence tab (the last three are kept, in the server's temporary directory).
+
+For the button to work, PHP must be able to **write** to `modules/servers/smartermail/` and `modules/addons/smartermail_billing/`, and have the `zip` and `curl` extensions. Otherwise the dialog says so and nothing is changed: use the manual method.
+
+> The download authorisation is bound to the WHMCS server's IP address. If that server reaches the Internet through several IP addresses, use the manual method.
+
+### Manually
+
 1. Download the new archive from your client area (step 2).
 2. Unzip it at the root of your WHMCS, **over** the existing installation.
 3. Reload the Licence tab: the installed version should have changed.
 
-Your settings, plans and services are untouched — only the module's files are replaced.
+This is the only way to go from a 1.28.x version to 1.29.0, the first one with the button.
+
+Either way, your settings, plans and services are untouched — only the module's files are replaced.
 
 > If the badge reads **"Out of support"**, a newer version exists but your update window has ended. Renew to reach it. Your current installation keeps working with no limitation.

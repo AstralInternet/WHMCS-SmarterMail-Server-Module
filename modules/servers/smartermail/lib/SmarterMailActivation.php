@@ -25,6 +25,10 @@
  *    • grâce hors ligne de 14 jours : on conserve le dernier état connu ;
  *      au-delà, l'état devient « inconnu » — et ne bloque toujours rien.
  *
+ *  `downloadGrant()` relaie la demande d'archive de la mise à jour automatique
+ *  (lib/SmarterMailUpdater.php), déclenchée à la main par un administrateur :
+ *  là encore, c'est le serveur qui accorde ou refuse, jamais ce fichier.
+ *
  *  ⚠️ NE JAMAIS appeler ces fonctions depuis un chemin de FACTURATION
  *  (`InvoiceCreation`) ni de PROVISIONNEMENT (`CreateAccount`). Après le travail
  *  de sûreté de facturation du module, il serait absurde qu'un appel réseau de
@@ -82,6 +86,18 @@ class SmarterMailActivation
 
     public const HTTP_TIMEOUT = 10;
 
+    /**
+     * Nom de l'archive d'une version, tel que `build/package.ps1` le produit et
+     * que le `download-grant` l'impose (`file_version_mismatch` sinon).
+     *
+     * Une seule archive couvre PHP 8.1 à 8.5 (bundle ionCube) : le suffixe
+     * `-php81` est la version MINIMALE. Ne jamais le dériver de PHP_VERSION.
+     */
+    public const ARTIFACT_PATTERN = 'smartermail-%s-php81.zip';
+
+    /** Canaux acceptés par le `download-grant` (cf. DownloadGrantController). */
+    public const CHANNELS = ['stable', 'current', 'edge', 'dev'];
+
     private string $baseUrl;
 
     /** Version résolue une fois par instance (cf. installedVersion()). */
@@ -109,8 +125,8 @@ class SmarterMailActivation
      *
      * @return array{activated:bool, key:?string, token:?string, status:string,
      *               support_expires_at:?string, latest_version:?string,
-     *               max_version:?string, last_ok_at:?int, last_attempt_at:?int,
-     *               last_error:?string}
+     *               max_version:?string, channel:?string, last_ok_at:?int,
+     *               last_attempt_at:?int, last_error:?string}
      */
     public function state(): array
     {
@@ -141,6 +157,7 @@ class SmarterMailActivation
             'support_expires_at' => $str($s['support_expires_at'] ?? null),
             'latest_version'     => $str($s['latest_version'] ?? null),
             'max_version'        => $str($s['max_version'] ?? null),
+            'channel'            => self::sanitizeChannel($s['channel'] ?? null),
             'last_ok_at'         => $int($s['last_ok_at'] ?? null),
             'last_attempt_at'    => $int($s['last_attempt_at'] ?? null),
             'last_error'         => $str($s['last_error'] ?? null),
@@ -300,12 +317,25 @@ class SmarterMailActivation
             }
             // Lecture bornée : MODVersion est déclaré dans l'en-tête des
             // métadonnées, inutile de charger ~300 Ko de module.
-            $head = (string) file_get_contents($file, false, null, 0, 40000);
-            if (preg_match("/'MODVersion'\s*=>\s*'([0-9][0-9.]*)'/", $head, $m) === 1) {
-                return $m[1];
-            }
+            return self::versionFromString((string) file_get_contents($file, false, null, 0, 40000));
         } catch (\Throwable $e) {
             // Tolérant comme le reste.
+        }
+
+        return null;
+    }
+
+    /**
+     * Même extraction, sur un contenu déjà en mémoire — l'archive d'une mise à
+     * jour, avant qu'elle ne touche le disque. Une seule expression régulière
+     * pour les deux chemins : `package.ps1` vérifie que l'en-tête ionCube la
+     * satisfait, et c'est cette garantie que l'installeur réutilise.
+     */
+    public static function versionFromString(string $source): ?string
+    {
+        $head = substr($source, 0, 40000);
+        if (preg_match("/'MODVersion'\s*=>\s*'([0-9][0-9.]*)'/", $head, $m) === 1) {
+            return $m[1];
         }
 
         return null;
@@ -444,10 +474,20 @@ class SmarterMailActivation
 
         $support = (array) ($resp['data']['support'][self::PRODUCT] ?? []);
 
+        // Canal suivi par cette licence : la clé de `available[produit]`. Le
+        // serveur calcule `max_version` sur CE canal ; c'est donc lui qu'il faut
+        // demander au `download-grant`. Absent (aucune release publiée sur le
+        // canal) : on garde le dernier connu plutôt que d'en inventer un.
+        $avail = $resp['data']['available'][self::PRODUCT] ?? null;
+        $channel = is_array($avail) && $avail !== []
+            ? self::sanitizeChannel(array_key_first($avail))
+            : null;
+
         return [
             'ok'      => true,
             'error'   => null,
             'state'   => $this->saveState([
+                'channel'            => $channel ?? $state['channel'],
                 'status'             => 'active',
                 'support_expires_at' => is_string($support['support_expires_at'] ?? null)
                     ? $support['support_expires_at'] : null,
@@ -461,6 +501,79 @@ class SmarterMailActivation
             ]),
             'skipped' => false,
         ];
+    }
+
+    /**
+     * Demande une URL de téléchargement signée pour une version du module.
+     *
+     * C'est le SEUL verrou réel des mises à jour : le serveur refuse
+     * (`update_not_covered`) toute version parue après la fin de la fenêtre,
+     * quoi qu'affiche le badge. Ce client se contente de relayer la réponse.
+     *
+     * L'URL est liée à l'IP qui l'a demandée et expire vite (~120 s) : elle
+     * doit être consommée immédiatement, par ce même serveur.
+     *
+     * @return array{ok:bool, error:?string, code:int, url:?string, sha256:?string,
+     *               file:string, meta:?array}
+     */
+    public function downloadGrant(string $version): array
+    {
+        $file = self::artifactName($version);
+        $fail = static fn (string $error, int $code = 0, ?array $meta = null): array => [
+            'ok' => false, 'error' => $error, 'code' => $code, 'url' => null,
+            'sha256' => null, 'file' => $file, 'meta' => $meta,
+        ];
+
+        if (preg_match('/^[0-9]+(\.[0-9]+)*$/', $version) !== 1) {
+            return $fail('version invalide');
+        }
+
+        $state = $this->state();
+        if (!$state['activated']) {
+            return $fail('non activé');
+        }
+
+        $resp = $this->call('POST', '/api/v1/download-grant', [
+            'product' => self::PRODUCT,
+            'channel' => $state['channel'] ?? 'stable',
+            'file'    => $file,
+            'version' => $version,
+        ], $state['token']);
+
+        if (!$resp['ok']) {
+            $meta = $resp['data']['error']['meta'] ?? null;
+
+            return $fail((string) ($resp['error'] ?? 'refus'), (int) ($resp['code'] ?? 0),
+                is_array($meta) ? $meta : null);
+        }
+
+        $url = $resp['data']['url'] ?? null;
+        // HTTPS obligatoire : l'archive contient du code exécuté par WHMCS.
+        if (!is_string($url) || stripos($url, 'https://') !== 0) {
+            return $fail('réponse sans URL HTTPS', (int) $resp['code']);
+        }
+
+        // Empreinte facultative : le serveur la connaît (table `releases`) mais ne
+        // la publie pas encore dans le grant. Prise en compte dès qu'elle y sera.
+        $sha = $resp['data']['sha256'] ?? null;
+        $sha = is_string($sha) && preg_match('/^[a-f0-9]{64}$/i', $sha) === 1 ? strtolower($sha) : null;
+
+        return [
+            'ok' => true, 'error' => null, 'code' => (int) $resp['code'], 'url' => $url,
+            'sha256' => $sha, 'file' => $file, 'meta' => null,
+        ];
+    }
+
+    /** Nom de l'archive d'une version (cf. ARTIFACT_PATTERN). */
+    public static function artifactName(string $version): string
+    {
+        return sprintf(self::ARTIFACT_PATTERN, $version);
+    }
+
+    /** Canal connu, ou null : une valeur inattendue ne doit jamais partir telle quelle. */
+    private static function sanitizeChannel($v): ?string
+    {
+        return is_string($v) && in_array($v, self::CHANNELS, true) ? $v : null;
     }
 
     // =========================================================================

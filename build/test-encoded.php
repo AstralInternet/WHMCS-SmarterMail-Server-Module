@@ -84,6 +84,8 @@ namespace {
     require $root . '/modules/addons/smartermail_billing/smartermail_billing.php';
     check(function_exists('smartermail_billing_config') && function_exists('smartermail_billing_output'),
         'addon smartermail_billing se charge');
+    check(class_exists('SmarterMailUpdater') && function_exists('_sm_updaterRun'),
+        'mise à jour en un clic (lib/SmarterMailUpdater.php) chargée par l\'addon');
 
     $lang = glob($root . '/modules/servers/smartermail/lang/*.php') ?: [];
     $clear = array_filter($lang, fn ($f) => strpos((string) file_get_contents($f, false, null, 0, 20), 'ICB0') === false);

@@ -10,6 +10,39 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [1.29.0] - non publiée
+
+### Ajouté — mise à jour du module en un clic, depuis WHMCS
+
+Quand la licence est active et qu'une version plus récente est **couverte** par la fenêtre de
+mises à jour, l'onglet **Licence** de l'addon propose un bouton **Mettre à jour**.
+
+- **Fenêtre de confirmation maison** (sans dépendance au Bootstrap de WHMCS) : elle demande de
+  **sauvegarder la base de données** — case à cocher obligatoire avant d'activer « Mettre à
+  jour » — puis affiche la progression. La copie automatique ne couvre que les fichiers ; la
+  nouvelle version peut faire évoluer ses tables dès son premier chargement.
+- **Rechargement automatique** à la fin : la requête de mise à jour tourne avec l'ancien code
+  déjà compilé, c'est le rechargement qui exécute la nouvelle version. La page rechargée
+  confirme la version **réellement** en service (avertit si OPcache sert encore l'ancienne).
+- `lib/SmarterMailUpdater.php` — **tout ou rien** : heartbeat forcé (la version est-elle
+  toujours couverte, et est-ce bien celle que l'admin a confirmée ?), `download-grant`,
+  téléchargement HTTPS dans un dossier privé hors de l'arborescence web, contrôle de l'archive
+  **avant** toute écriture (chemins sûrs, fichiers indispensables, `MODVersion` = version
+  demandée, empreinte sha256 si le serveur la fournit), contrôle des droits d'écriture de chaque
+  fichier, **copie zip** de l'installation actuelle (3 conservées), remplacement atomique fichier
+  par fichier — `hooks.php` en dernier —, restauration complète à la moindre erreur, invalidation
+  d'OPcache, version relue sur le disque. Verrou : jamais deux mises à jour simultanées.
+- Rien n'est jamais supprimé, rien d'autre que `modules/servers/smartermail/` et
+  `modules/addons/smartermail_billing/` n'est écrit, et la base de données n'est pas touchée.
+- `SmarterMailActivation` : `downloadGrant()`, canal suivi mémorisé depuis le heartbeat
+  (`available`), `versionFromString()` partagé avec l'installeur.
+- `tools/test_updater.php` — 112 assertions sur une fausse racine WHMCS : chemin nominal,
+  chaque refus (racine identique à l'octet près), panne d'écriture à mi-parcours (tout est
+  restauré), droits, verrou, chemins d'archive hostiles.
+
+> Les installations en 1.28.x se mettent à jour **une dernière fois à la main** vers 1.29.0 :
+> le bouton n'existe qu'à partir de cette version.
+
 ## [1.28.1] - 2026-12-09
 
 ### Corrigé — après une activation, l'état lu était celui d'avant
