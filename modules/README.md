@@ -29,7 +29,7 @@ Dans **Configuration → Produits/Services**, créer ou modifier un produit :
 | **Prix ActiveSync (EAS) / boîte / mois** | Frais par boîte avec EAS activé | `2.00` |
 | **Prix MAPI/Exchange / boîte / mois** | Frais par boîte avec MAPI activé | `3.00` |
 | **Prix combiné EAS + MAPI / boîte / mois** | Tarif réduit si les deux sont activés | `4.50` |
-| **Chemin des domaines sur le serveur** | Chemin de stockage SmarterMail | `C:\SmarterMail\Domains\` |
+| **Chemin des domaines sur le serveur** | Chemin de stockage SmarterMail (Linux : `/var/lib/smartermail/domains/`) | `C:\SmarterMail\Domains\` |
 | **Adresse IP de sortie** | IP d'envoi des courriels | `default` |
 | **Nombre max d'utilisateurs** | 0 = illimité | `0` |
 | **Supprimer les données lors de la résiliation** | Efface les données courriel à la résiliation | `Activé` |

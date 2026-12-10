@@ -54,7 +54,7 @@ The error message explains why, and nothing has been changed. The usual causes a
 | The domain already exists | The domain is already on the SmarterMail server (another customer, an old service, or a manual creation). Remove it from SmarterMail or use another domain. |
 | Authentication error, HTTP 401 | Wrong system administrator user name or password on the WHMCS server entry, or an account with two-factor authentication or a pending password change. |
 | Connection error, timeout | Wrong hostname or port, the *Secure* box does not match (HTTPS vs HTTP), or a firewall blocks the WHMCS server. Use **Test Connection** on the server entry. |
-| Error about the domain path | The plan's *Domains path* does not exist on the SmarterMail server, or SmarterMail cannot write to it. |
+| Error about the domain path | The plan's *Domains path* does not exist on the SmarterMail server, or SmarterMail cannot write to it. On a Linux server, also check that the plan does not still contain a Windows path (`C:\…`). |
 
 ### Test Connection fails
 

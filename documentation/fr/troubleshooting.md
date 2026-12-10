@@ -54,7 +54,7 @@ Le message d'erreur en donne la raison, et rien n'a été modifié. Les causes h
 | Le domaine existe déjà | Le domaine est déjà sur le serveur SmarterMail (autre client, ancien service ou création manuelle). Retirez-le de SmarterMail ou utilisez un autre domaine. |
 | Erreur d'authentification, HTTP 401 | Nom d'utilisateur ou mot de passe de l'administrateur système erroné dans le serveur WHMCS, ou compte soumis à une double authentification ou à un changement de mot de passe en attente. |
 | Erreur de connexion, délai dépassé | Nom d'hôte ou port erroné, case *Secure* qui ne correspond pas (HTTPS ou HTTP), ou pare-feu qui bloque le serveur WHMCS. Utilisez **Test Connection** dans le serveur WHMCS. |
-| Erreur sur le chemin des domaines | Le *Domains path* du forfait n'existe pas sur le serveur SmarterMail, ou SmarterMail ne peut pas y écrire. |
+| Erreur sur le chemin des domaines | Le *Domains path* du forfait n'existe pas sur le serveur SmarterMail, ou SmarterMail ne peut pas y écrire. Sur un serveur Linux, vérifiez aussi que le forfait ne contient pas encore un chemin Windows (`C:\…`). |
 
 ### Test Connection échoue
 

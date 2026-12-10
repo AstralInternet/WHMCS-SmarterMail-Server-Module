@@ -10,6 +10,33 @@ versionnement respecte [Semantic Versioning](https://semver.org/lang/fr/) :
 - **MINEUR** — nouvelle fonctionnalité rétrocompatible.
 - **CORRECTIF** — correction de bug ou de sécurité, sans changement de comportement.
 
+## [2.0.3] - non publiée
+
+### Corrigé — chemin du domaine erroné sur un serveur SmarterMail Linux
+
+*Create* construisait le chemin de stockage du domaine avec un `\` codé en dur. Sur un
+SmarterMail Linux, un *Domains path* `/var/lib/smartermail/domains/` donnait
+`/var/lib/smartermail/domains/\example.com` : un dossier mal nommé ou un échec de *Create*,
+selon le serveur.
+
+- Nouvelle fonction `_sm_domainStoragePath()` (`lib/SmarterMailPackages.php`), appelée par
+  *Create* : un *Domains path* qui commence par `/` est un chemin Linux et reçoit `/` ; tout le
+  reste (lettre de lecteur, partage UNC `\\serveur\…`) garde `\`. Les forfaits Windows donnent
+  exactement le même chemin qu'avant.
+- Le chemin vit sur le serveur SmarterMail, pas sur celui de WHMCS : le séparateur se déduit du
+  chemin saisi, jamais de `DIRECTORY_SEPARATOR`.
+- Sur un serveur Linux, le forfait doit contenir un chemin qui commence par `/`, en général
+  `/var/lib/smartermail/domains/`. Un forfait resté en `C:\…` fait toujours échouer *Create*.
+
+### Outils et documentation
+
+- Prérequis fr/en : SmarterMail « sous Windows ou Linux » (README, installation).
+- *Domains path* : exemple Linux dans le texte d'aide de l'éditeur de forfait, dans
+  `configuration.md` et dans `modules/README.md` ; `troubleshooting.md` signale un forfait resté
+  en `C:\…` sur un serveur Linux.
+- `tools/test_billing_forfaits.php` : 90 assertions (+8, section F7 : chemins Windows, UNC et
+  Linux).
+
 ## [2.0.2] - non publiée
 
 ### Corrigé — le choix « — Select a plan — » attribuait le forfait #1

@@ -120,7 +120,7 @@ Comment le domaine est créé sur SmarterMail, et ce qui se passe à la résilia
 
 | Champ | Défaut | Ce qu'il fait, et ce qu'il implique |
 |---|---|---|
-| **Domains path** | `C:\SmarterMail\Domains\` | L'emplacement des fichiers du domaine sur le serveur SmarterMail. Le nom du domaine est ajouté à la fin (`…\Domains\example.com\`). Il doit s'agir d'un chemin valide **sur ce serveur**, sinon *Create* échoue. |
+| **Domains path** | `C:\SmarterMail\Domains\` | L'emplacement des fichiers du domaine sur le serveur SmarterMail. Le nom du domaine est ajouté à la fin (`…\Domains\example.com`). Il doit s'agir d'un chemin valide **sur ce serveur**, sinon *Create* échoue. Sur un serveur SmarterMail **Linux**, saisissez un chemin qui commence par `/`, en général `/var/lib/smartermail/domains/` (le domaine va alors dans `…/domains/example.com`). |
 | **Outbound IP** | `default` | L'adresse IP utilisée pour envoyer le courrier de ce domaine. `default` = l'adresse par défaut du serveur. Saisissez une IP précise si vous vendez des **IP d'envoi dédiées** (pensez à l'inclure dans le mécanisme SPF). |
 | **Delete the mail data on termination** | coché | À la résiliation (*Terminate*) : coché, le domaine **et tout son courrier** sont supprimés de SmarterMail ; décoché, le domaine est retiré, mais ses **fichiers restent sur le disque**, pour votre propre archivage ou une période de grâce. Ces fichiers continuent d'occuper de l'espace jusqu'à ce que vous les supprimiez. |
 

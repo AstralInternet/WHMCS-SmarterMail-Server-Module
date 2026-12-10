@@ -37,7 +37,7 @@ Keeping the module up to date is covered in [12. Updates](#12-updates).
 
 ### SmarterMail server
 
-- **SmarterMail 16 or later**, on **Windows**, with its **REST API** reachable from the WHMCS server (HTTPS on port 443, or HTTP on port 9998 by default).
+- **SmarterMail 16 or later**, on **Windows** or **Linux**, with its **REST API** reachable from the WHMCS server (HTTPS on port 443, or HTTP on port 9998 by default).
 - A **system administrator** account, used by the module to create and manage domains. It must not be subject to **two-factor authentication** or a **forced password change**, and its password must satisfy the server's password policy.
 - **ActiveSync (EAS)** and **MAPI/Exchange** add-ons in your SmarterMail licence, only if you want to sell them. Without them, untick one setting and the module hides these options everywhere: see [Global settings](configuration.md#global-settings).
 

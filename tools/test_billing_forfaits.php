@@ -30,6 +30,8 @@
  *       masquées mais les PRIX restent → la facturation n'est JAMAIS supprimée
  *   F6  Migration 2.0.0 configoption24 → configoption1 (idempotente, ciblée),
  *       décompte des produits par forfait, suppression d'un forfait utilisé refusée
+ *   F7  Chemin du domaine envoyé à SmarterMail (2.0.3) : séparateur déduit du
+ *       Domains path — Windows « \ » (lecteur, UNC), Linux « / »
  *
  * Usage :  php tools/test_billing_forfaits.php
  *          php tools/test_billing_forfaits.php masked   (variante masquage global)
@@ -447,6 +449,26 @@ namespace {
 
     ok(_sm_deletePackage($idU) === false && _sm_getPackage($idU) !== null, 'F6 forfait utilisé : suppression refusée');
     ok(_sm_deletePackage($idG) === true, 'F6 forfait inutilisé : suppression acceptée');
+
+    // ════════════════════════════════════════════════════════════════════════
+    //  F7 — Chemin du domaine envoyé à SmarterMail (Windows ou Linux)
+    // ════════════════════════════════════════════════════════════════════════
+    echo "F7 Chemin du domaine (séparateur déduit du Domains path)\n";
+    $paths = [
+        // Domains path du forfait           attendu pour example.com
+        ['C:\\SmarterMail\\Domains\\',       'C:\\SmarterMail\\Domains\\example.com'],    // défaut, inchangé
+        ['C:\\SmarterMail\\Domains',         'C:\\SmarterMail\\Domains\\example.com'],
+        ['D:\\Mail\\',                       'D:\\Mail\\example.com'],
+        ['C:\\',                             'C:\\example.com'],
+        ['\\\\nas\\mail\\',                  '\\\\nas\\mail\\example.com'],               // partage UNC
+        ['/var/lib/smartermail/domains/',    '/var/lib/smartermail/domains/example.com'], // Linux
+        ['/var/lib/smartermail/domains',     '/var/lib/smartermail/domains/example.com'],
+        ['  /srv/mail//  ',                  '/srv/mail/example.com'],
+    ];
+    foreach ($paths as [$base, $want]) {
+        $got = _sm_domainStoragePath($base, 'example.com');
+        ok($got === $want, 'F7 « ' . $base . ' »', 'obtenu ' . $got);
+    }
 
     echo str_repeat('=', 74) . "\n";
     printf("%d assertions — %s\n", $tests, $fail === 0

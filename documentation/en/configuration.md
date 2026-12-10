@@ -120,7 +120,7 @@ How the domain is created on SmarterMail, and what happens on termination.
 
 | Field | Default | What it does, and what it implies |
 |---|---|---|
-| **Domains path** | `C:\SmarterMail\Domains\` | Where the domain's files are stored on the SmarterMail server. The domain name is appended (`…\Domains\example.com\`). It must be a valid path **on that server**, otherwise *Create* fails. |
+| **Domains path** | `C:\SmarterMail\Domains\` | Where the domain's files are stored on the SmarterMail server. The domain name is appended (`…\Domains\example.com`). It must be a valid path **on that server**, otherwise *Create* fails. On a **Linux** SmarterMail server, enter a path starting with `/`, usually `/var/lib/smartermail/domains/` (the domain then goes to `…/domains/example.com`). |
 | **Outbound IP** | `default` | The IP address used to send this domain's mail. `default` = the server's default address. Enter a specific IP when you sell **dedicated sending IPs** (remember to include it in the SPF mechanism). |
 | **Delete the mail data on termination** | ticked | On *Terminate*: ticked, the domain **and all its mail** are deleted from SmarterMail; unticked, the domain is removed but its **files stay on disk**, for your own archiving or a grace period. Those files keep using disk space until you delete them. |
 

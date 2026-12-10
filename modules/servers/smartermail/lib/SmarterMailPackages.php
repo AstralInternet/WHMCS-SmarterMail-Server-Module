@@ -461,6 +461,30 @@ function _sm_hasPlan(array $pkg): bool
 }
 
 /**
+ * Chemin de stockage d'un domaine sur le serveur SmarterMail : le « Domains
+ * path » du forfait suivi du nom de domaine.
+ *
+ * Le chemin vit sur le serveur SMARTERMAIL, pas sur celui de WHMCS : on ne peut
+ * pas se fier à DIRECTORY_SEPARATOR. Le séparateur se déduit donc du chemin
+ * saisi : un chemin Linux absolu commence par « / » (ex.
+ * /var/lib/smartermail/domains/) ; tout le reste — lettre de lecteur, partage
+ * UNC « \\serveur\… » — est traité en Windows. Les forfaits Windows existants
+ * donnent exactement le même résultat qu'avant (« \ » final retiré, puis
+ * « \domaine »).
+ *
+ * @param  string $base    Domains path du forfait (avec ou sans séparateur final)
+ * @param  string $domain  Nom du domaine (ex. example.com)
+ * @return string          Ex. C:\SmarterMail\Domains\example.com
+ *                         ou  /var/lib/smartermail/domains/example.com
+ */
+function _sm_domainStoragePath(string $base, string $domain): string
+{
+    $base = trim($base);
+    $sep  = str_starts_with($base, '/') ? '/' : '\\';
+    return rtrim($base, '/\\') . $sep . $domain;
+}
+
+/**
  * POINT D'ENTRÉE. Résout la config normalisée d'un produit depuis ses
  * configoptions. Ne lève JAMAIS : le forfait choisi, sinon _sm_packageDefaults()
  * (« _source = none »).

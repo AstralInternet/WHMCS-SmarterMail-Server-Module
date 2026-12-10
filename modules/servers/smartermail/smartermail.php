@@ -122,7 +122,7 @@ function smartermail_MetaData(): array
         // Version du module — incrémenter à chaque déploiement en production
         // Format : MAJEUR.MINEUR.CORRECTIF  (ex: 1.0.1 pour un correctif, 1.1.0 pour une nouveauté)
         // Voir CHANGELOG.md à la racine du dépôt pour l'historique détaillé.
-        'MODVersion' => '2.0.2',
+        'MODVersion' => '2.0.3',
 
         // Version de l'API WHMCS utilisée (1.1 = compatibilité large)
         'APIVersion' => '1.1',
@@ -1361,7 +1361,8 @@ function smartermail_CreateAccount(array $params): string
 
     $domainOptions = [
         // Champs documentés dans domainData (voir doc API domain-put)
-        'path'       => rtrim($pkg['domain_path'], '\\') . '\\' . $domain,
+        // Windows (C:\…) ou Linux (/var/lib/…) : séparateur déduit du chemin.
+        'path'       => _sm_domainStoragePath((string) $pkg['domain_path'], $domain),
         'hostname'   => 'mail.' . $domain,
         'userLimit'  => $maxUsers,
         'maxSize'    => $maxSizeBytes,   // 0 = illimité ; >0 = plafond (mode block)

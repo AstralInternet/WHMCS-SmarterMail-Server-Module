@@ -47,7 +47,7 @@ Your customers order email hosting in WHMCS, the domain is created on SmarterMai
 |---|---|
 | WHMCS | 8.0 or later (developed and tested on WHMCS 9.0) |
 | PHP | 8.1 to 8.5, with the **ionCube Loader** (the module is encoded) |
-| SmarterMail | 16 or later, on Windows, REST API enabled, a system administrator account |
+| SmarterMail | 16 or later, on Windows or Linux, REST API enabled, a system administrator account |
 | ActiveSync / MAPI | Only if your SmarterMail licence includes them |
 | Network | The WHMCS server reaches your SmarterMail server (port 443 or 9998) and, for licence checks and updates, `activation.astral360.com` and `whmcs-smartermail.cdn.astral360.com` over HTTPS |
 

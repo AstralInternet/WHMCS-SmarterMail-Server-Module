@@ -805,7 +805,7 @@ function _sm_billing_packageEditor(?object $row, string $csrf, bool $easMapiAvai
     $server = '<div style="margin:14px 0 0;">'
         . $fg('Domains path',
             '<input type="text" name="domain_path" value="' . $v('domain_path', 'C:\\SmarterMail\\Domains\\') . '" class="smx-inp">',
-            'The domain name is appended at the end. E.g. C:\\SmarterMail\\Domains\\')
+            'Path on the SmarterMail server; the domain name is appended at the end. Windows: C:\\SmarterMail\\Domains\\ — Linux: /var/lib/smartermail/domains/')
         . $fg('Outbound IP',
             '<input type="text" name="outbound_ip" value="' . $v('outbound_ip', 'default') . '" class="smx-inp">',
             '"default" = the server\'s default IP (otherwise a dedicated IP).')
