@@ -141,6 +141,7 @@ class SmarterMailUpdater
      */
     // @signing-keys-begin
     public const SIGNING_KEYS = [
+        'smartermail-a' => "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3pApP5vU2fGqJtAZCWxg\n4s5tYrqVtHt4ZALDCK4fu+Fjo+0c/PwCxvNoMWEhjf/Ij7aq+4AHAv2vJ/2+oNTx\nBxy9StfFq2xX2OyAM1mKPPjfuJzLBTv7mtUSpABgLXJ7l8MiaJ24wq5jOMNOuA+M\nvHY+Bhy7pY6DEvll3MxZ7l6vb4iPtAMBrj+M859R4Z1MI+/L+btWPBvScRRZS64h\n4SeXXPP2VurZKns8E7LJBBvcCht23FoJY4tRcqpvInxuXoSWK9tN+o+9VnOyUVOD\nmiqJGCpYAdtCu74+WVPv5el4eFvXXBxenXwbodfPePTh+ZPi3Hle0/BvBU94+jqe\nxQIDAQAB\n-----END PUBLIC KEY-----\n",
     ];
     // @signing-keys-end
 
